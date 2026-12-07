@@ -16,7 +16,7 @@ namespace nb = nanobind;
 
 using namespace nb::literals;
 
-const std::string PYMMCORE_BUILD = "0";
+const std::string PYMMCORE_BUILD = "1.dev0";
 
 ///////////////// GIL_MACROS ///////////////////
 
