@@ -1,13 +1,11 @@
-name: Build & deploy
+name: CI
 
 on:
-  workflow_dispatch:
-  pull_request:
   push:
-    branches:
-      - main
-    tags:
-      - "v*"
+    branches: [main]
+    tags: [v*]
+  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,42 +13,44 @@ concurrency:
 
 jobs:
   test:
-    name: Test ${{ matrix.os }} py${{ matrix.python-version }} np${{ matrix.numpy }}
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.platform }} (${{ matrix.python-version }})
+    runs-on: ${{ matrix.platform }}
+    env:
+      UV_FROZEN: 1
+      UV_PYTHON: ${{ matrix.python-version }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.13", "3.15"]
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        include:
-          - python-version: "3.12"
-            os: ubuntu-latest
-            numpy: "~=1.26"
-          - python-version: "3.14"
-            os: ubuntu-latest
-            numpy: ">=2.0.0"
+        python-version: ["3.11", "3.14"]
+        platform: [windows-latest, ubuntu-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v7
-
-      - uses: ilammy/msvc-dev-cmd@v1
         with:
-          toolset: "14.4"
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+          fetch-depth: 0
+      - uses: extractions/setup-just@v4
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
-          python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
+          enable-cache: true
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        if: matrix.platform == 'windows-latest'
+        with:
+          arch: x64
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install .[test]
-          python -m pip install numpy${{ matrix.numpy }}
+      - name: install
+        # install with coverage=true
+        run: just install true
 
-      - name: Run tests
-        run: pytest -v tests --color=yes
+      - name: test
+        run: uv run --no-sync pytest --color=yes -v --cov --cov-report=xml
+
+      - name: cpp-coverage
+        run: uv run --no-sync gcovr --filter=src --xml coverage_cpp.xml --merge-mode-functions=merge-use-line-min
+
+      - uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml,./coverage_cpp.xml
 
   test-pymmcore-plus:
     name: test pymmcore-plus ${{ matrix.os }}
@@ -67,95 +67,24 @@ jobs:
           repository: pymmcore-plus/pymmcore-plus
       - uses: actions/checkout@v7
         with:
-          path: pymmcore
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          toolset: "14.4"
-      - uses: astral-sh/setup-uv@v7
+          path: pymmcore-nano
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
           python-version: "3.13"
+          enable-cache: true
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        if: matrix.os == 'windows-latest'
+        with:
+          arch: x64
       - name: Setup MM test adapters
         uses: pymmcore-plus/setup-mm-test-adapters@main
+        with:
+          version: 75
       - name: Install dependencies
         run: |
           uv sync --no-dev --group test
-          uv pip install ./pymmcore
+          uv pip install ./pymmcore-nano
+          uv pip uninstall pymmcore
           uv pip list
 
       - run: uv run pytest -v --color=yes -W ignore
-
-  build_wheels:
-    if: github.event_name != 'pull_request'
-    name: Build wheels on ${{ matrix.os }} ${{ matrix.macos_arch }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        include:
-          - os: macos-15-intel
-            macos_arch: "x86_64"
-          - os: macos-latest
-            macos_arch: "arm64"
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          toolset: "14.4"
-
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3
-        env:
-          CIBW_VERBOSE: 1
-          CIBW_ARCHS_MACOS: "${{ matrix.macos_arch }}"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: artifact-wheels-${{ matrix.os }}${{ matrix.macos_arch }}
-          path: ./wheelhouse/*.whl
-
-  build_sdist:
-    name: Build source distribution
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Build sdist
-        run: |
-          pip install -U pip build
-          python -m build --sdist
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: artifact-sdist
-          path: dist/*.tar.gz
-
-  upload_pypi:
-    needs: [build_wheels, build_sdist]
-    runs-on: ubuntu-latest
-    # upload to PyPI on every tag
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags')
-
-    # https://docs.pypi.org/trusted-publishers/
-    permissions:
-      id-token: write # for trusted publishing on PyPi
-      contents: write # allows writing releases
-
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: artifact-*
-          merge-multiple: true
-          path: dist
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-
-      - uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true
-          files: "./dist/*"

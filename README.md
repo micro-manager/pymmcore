@@ -1,139 +1,112 @@
-# pymmcore: Python bindings for MMCore
+# pymmcore-nano
 
-The pymmcore package provides Python 3.x bindings to Micro-Manager's MMCore
-(the low-level device control/acquisition interface).
+[![License](https://img.shields.io/pypi/l/pymmcore-nano.svg?color=green)](https://github.com/pymmcore-plus/pymmcore-nano/raw/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/pymmcore-nano.svg?color=green)](https://pypi.org/project/pymmcore-nano)
+[![Python Version](https://img.shields.io/pypi/pyversions/pymmcore-nano.svg?color=green)](https://python.org)
+[![CI](https://github.com/pymmcore-plus/pymmcore-nano/actions/workflows/ci.yml/badge.svg)](https://github.com/pymmcore-plus/pymmcore-nano/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/pymmcore-plus/pymmcore-nano/branch/main/graph/badge.svg)](https://codecov.io/gh/pymmcore-plus/pymmcore-nano)
 
-Using pymmcore, you can control and acquire images from all of the microscope
-devices supported by Micro-Manager, but without the GUI application or a Java
-runtime.
+Experimental python bindings for
+[CMMCore](https://github.com/micro-manager/mmCoreAndDevices) (the device
+abstraction layer for micro-manager) using
+[nanobind](https://nanobind.readthedocs.io/en/latest/) instead of SWIG.
 
-Not to be confused with
-[pycro-manager](https://github.com/micro-manager/pycro-manager), which allows
-control of the entire Java Micro-Manager application, including its Java APIs,
-and more.
+This package can be used as a drop-in replacement for
+[`pymmcore`](https://pypi.org/project/pymmcore/). There are a few slight
+differences in behavior.  You are encouraged to try it where you might use
+pymmcore; and [let us
+know](https://github.com/pymmcore-plus/pymmcore-nano/issues) if you run into any
+issues!
 
-You might also be interested in
-[pymmcore-plus](https://pymmcore-plus.readthedocs.io) which wraps this library
-and provides extra functionality including an acquisition engine.
+## Installation
 
-Note: pymmcore is similar to the legacy MMCorePy module (Python 2.x only),
-previously distributed with the Micro-Manager application. However, the Python
-package for pymmcore is named `pymmcore` instead of `MMCorePy`. This is in part
-to avoid importing the wrong package on systems where `pymmcore` (usually
-installed via `pip`) and `MMCorePy` (installed with the Micro-Manager app or
-built by the user) both exist.
+```sh
+pip install pymmcore-nano
 
-Because pymmcore is distributed separately from Micro-Manager, it needs to be
-"pointed" at an existing Micro-Manager installation to access device adapters.
-(See the example below.)
-
-## Installing
-
-Supports Python 3.11 or later and Windows, macOS, and Linux (all 64-bit).
-
-```
-pip install pymmcore
+# optionally include device adapters commonly used for demos and testing
+# (DemoCamera, Utilities, etc...)
+pip install 'pymmcore-nano[test-devices]'
 ```
 
-Or install via conda:
+Versioning is the same as for pymmcore.  
 
-```
-conda install -c conda-forge pymmcore
-```
-
-You also need a working installation of the Micro-Manager device adapters.
-(for a convenient way to install that programmatically, see
-the [`mmcore install` command in pymmcore plus](https://pymmcore-plus.github.io/pymmcore-plus/install/#installing-micro-manager-device-adapters))
-
-## Quick example
-
-```python
-import pymmcore
-import os.path
-import os
-
-mm_dir = "C:/Program Files/Micro-Manager-2.0.x"
-
-mmc = pymmcore.CMMCore()
-
-os.environ["PATH"] += os.pathsep.join(["", mm_dir]) # adviseable on Windows
-mmc.setDeviceAdapterSearchPaths([mm_dir])
-mmc.loadSystemConfiguration(os.path.join(mm_dir, "MMConfig_demo.cfg"))
-
-mmc.snapImage()
-mmc.getImage()
+```txt
+MMCoreMajor.MMCoreMinor.MMCorePatch.DeviceInterface.pymmcore-nano-build
 ```
 
-We do not currently have Python-specific documentation for MMCore, but
-the [pymmcore-plus documentation](https://pymmcore-plus.github.io/pymmcore-plus/api/cmmcoreplus)
-includes the [pymmcore.CMMCore class](https://pymmcore-plus.github.io/pymmcore-plus/api/cmmcoreplus/#pymmcore.CMMCore). There is also [C++
-documentation](https://micro-manager.org/apidoc/MMCore/latest/).
+For example, the version `11.3.0.71.2` refers to:
 
-## Matching Micro-Manager and pymmcore versions
+- MMCore version 11.3.0
+- Device interface 71
+- pymmcore-nano build number of 2 (this is a zero indexed version that resets
+  each time the MMCore or Device Interface versions increment)
 
-The version number of pymmcore is independent of the Micro-Manager version
-number; instead it tracks the MMCore and device interface versions.
+## For Developers
 
-In order to use a given Micro-Manager installation, the _device interface
-version_ must match between pymmcore and the Micro-Manager device adapters
-(`mmgr_dal_*.dll` on Windows).
+### Clone repo
 
-The device interface version of a given Micro-Manager installation can be
-viewed in **Help** > **About Micro-Manager**.
-
-The device interface version of a given pymmcore version is the fourth part in
-the version number, and can also be viewed as follows:
-
-```python
-import pymmcore
-pymmcore.CMMCore().getAPIVersionInfo()
+```sh
+git clone https://github.com/pymmcore-plus/pymmcore-nano.git
+cd pymmcore-nano
 ```
 
-Note that `getAPIVersionInfo()` should not be confused with `getVersionInfo()`,
-which returns the version number of MMCore. (The MMCore version is the first 3
-parts of the pymmcore version.)
+### Setup dev environment (editable install)
 
-- For example, pymmcore `10.1.1.69.0` is based on MMCore `10.1.1` and has
-  device interface version `69`.
-- The device interface version can change independently of the MMCore version,
-  although it is less common for the device interface version to be incremented
-  without a corresponding version change of MMCore.
-- Older versions of pymmcore did not include the device interface version in
-  their version number.
+Make sure you have uv installed:
+<https://docs.astral.sh/uv/getting-started/installation/>
 
-For a list of device interface versions for each pymmcore version, see the
-[Releases](https://github.com/micro-manager/pymmcore/releases) page.
+This project uses `just` as a task runner. If you have `just` installed (e.g.
+`brew install just`), you can fully setup the project with:
 
-## Loading device adapters on Windows
+```sh
+just install
+```
 
-The majority of device adapters should load once
-`setDeviceAdapterSearchPaths()` has been called with the correct directories,
-as in the above example. However, you may have trouble with device adapters
-that in turn depend on external DLLs (typically equipment vendor libraries).
+If you prefer not to install `just` globally, you can install it with the rest
+of the project dependencies using uv.  Then activate the environment and call
+`just install`
 
-To fix this, _first ensure that the Micro-Manager application can correctly
-load all the devices_ using the same configuration file. Then, use one of the
-following:
+```sh
+uv sync --no-install-project
+. .venv/bin/activate  # Windows: .venv\Scripts\activate
+just install
+```
 
-- Temporarily change the current directory to the Micro-Manager installation
-  when loading the configuration file (use `os.chdir()`).
+Note that one of the dev dependencies is
+[`mm-test-adapters`](https://pypi.org/project/mm-test-adapters/), this brings in
+a few device adapters that are useful for testing purposes. (The version of
+`mm-test-adapters` should match the device interface version you are building
+against.)
 
-- Add the Micro-Manager directory to the `PATH` environment variable.
+### Test
 
-The first method mimics how the Micro-Manager application works (it always run
-with the current directory set to the installation directory). However, the
-second method may be more robust in case the external DLLs in turn load
-additional DLLs at a later time.
+Regardless of whether the environment is active, you can run:
 
-Please report any cases where the Micro-Manager application can load a
-configuration but pymmcore cannot, even when using the above methods.
+```sh
+just test
+```
 
-## Code of Conduct
+or, if the environment is active and you have already run `just install`
 
-This project is covered by the [Micro-Manager Code of Conduct](https://github.com/micro-manager/micro-manager/blob/master/CodeOfConduct.md).
+```sh
+pytest
+```
 
-## License
+### Releasing
 
-The license for pymmcore itself is LGPL 2.1 (see `LICENSE.txt`). The MMCore
-component of Micro-Manager (which gets built into pymmcore) is also under the
-same license. Other parts of Micro-Manager are under different licenses.
+To release a new version:
+
+- update the `PYMMCORE_NANO_VERSION` value in [`_pymmcore_nano.cc`](./src/_pymmcore_nano.cc)
+- run `just version`
+- commit changes to main
+- run `just release`
+
+### Updating `MMCore` and `MMDevice`
+
+The versions of `MMCore` and `MMDevice` that this project builds against are
+pinned in the `subprojects/mmcore.wrap` and `subprojects/mmdevice.wrap` files,
+respectively.  To build against a new version, update the `revision` field in
+the appropriate wrap file and re-run `just install`.
+
+For version changes that bump the Device Interface version, you will also want
+to update the version of `mm-test-adapters` in the `pyproject.toml` file.
