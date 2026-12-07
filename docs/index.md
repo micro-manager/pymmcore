@@ -1,5 +1,6 @@
-# Welcome to MkDocs
+# pymmcore
 
-This project is an experimental python binding of the MMCore library using nanobind.
+Python bindings for MMCore, Micro-Manager's device control layer, built with
+nanobind.
 
 See [API documentation](api.md).
