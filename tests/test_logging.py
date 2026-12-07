@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 if TYPE_CHECKING:
@@ -40,9 +40,7 @@ def test_log_level_is_arithmetic() -> None:
     assert pmn.LogLevel.LogLevelCritical > pmn.LogLevel.LogLevelTrace
 
 
-@pytest.mark.skipif(
-    not pmn._pymmcore_nano._MATCH_SWIG, reason="SWIG compat not enabled"
-)
+@pytest.mark.skipif(not pmn._pymmcore._MATCH_SWIG, reason="SWIG compat not enabled")
 def test_log_level_swig_compat() -> None:
     """Module-level int attrs exist for SWIG compatibility."""
     assert pmn.LogLevelTrace == 0

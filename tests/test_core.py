@@ -5,7 +5,7 @@ import time
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 if TYPE_CHECKING:

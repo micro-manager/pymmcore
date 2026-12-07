@@ -1,11 +1,11 @@
 from enum import IntEnum
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 
 @pytest.mark.skipif(
-    not pmn._pymmcore_nano._MATCH_SWIG, reason="SWIG compatibility not enabled"
+    not pmn._pymmcore._MATCH_SWIG, reason="SWIG compatibility not enabled"
 )
 def test_enums() -> None:
     for obj in vars(pmn).values():

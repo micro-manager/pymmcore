@@ -1,7 +1,7 @@
 """This script is run by meson.build.
 
 It *directly* imports the built .so file and generates a stub file for it,
-circumventing any calls to `import _pymmcore_nano` in the process.
+circumventing any calls to `import _pymmcore` in the process.
 """
 
 import importlib.util
@@ -76,7 +76,7 @@ def build_stub(module_path: Path, output_path: str):
     dest = Path(output_path)
     stub_txt = s.get()
 
-    # HACKY FIXES FOR BAD TYPE HINTS ... try to fix my in _pymmcore_nano.cc instead
+    # HACKY FIXES FOR BAD TYPE HINTS ... try to fix my in _pymmcore.cc instead
     # fix a couple types caused by our own lambda functions
     stub_txt = re.sub(r'"std::__1::tuple<([^>]+)>"', r"tuple[\1]", stub_txt)
     stub_txt = re.sub("double", "float", stub_txt)
@@ -109,12 +109,12 @@ if __name__ == "__main__":
         module_path = Path(sys.argv[1])
     else:
         build_dir = Path(__file__).parent.parent / "builddir"
-        module_path = next(x for x in build_dir.glob("_pymmcore_nano.*") if x.is_file())
+        module_path = next(x for x in build_dir.glob("_pymmcore.*") if x.is_file())
 
     if len(sys.argv) > 2:
         output = Path(sys.argv[2])
     else:
         source_dir = Path(__file__).parent.parent / "src"
-        output = source_dir / "pymmcore_nano" / "_pymmcore_nano.pyi"
+        output = source_dir / "pymmcore" / "_pymmcore.pyi"
 
     build_stub(module_path, str(output))

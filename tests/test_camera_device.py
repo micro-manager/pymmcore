@@ -12,7 +12,7 @@ except ImportError:  # numpy < 2
     from numpy import byte_bounds
 
 if TYPE_CHECKING:
-    import pymmcore_nano as pmn
+    import pymmcore as pmn
 
 
 def test_image_ramps(demo_core: pmn.CMMCore):

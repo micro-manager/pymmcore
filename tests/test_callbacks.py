@@ -8,7 +8,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 if TYPE_CHECKING:
@@ -126,7 +126,7 @@ def test_callback(core: pmn.CMMCore, demo_config: Path):
 
 SLOW_CALLBACK_SETUP = """
 import gc, threading, time
-import pymmcore_nano as pmn
+import pymmcore as pmn
 from mm_test_adapters import device_adapter_path
 
 in_callback = threading.Event()

@@ -34,8 +34,8 @@ def extract_version():
     content = (MMDEVICE / "MMDevice.h").read_text(encoding="utf-8")
     device = re.search(r"#define DEVICE_INTERFACE_VERSION (\d+)", content)
 
-    content = (SRC / "_pymmcore_nano.cc").read_text(encoding="utf-8")
-    pmn = re.search(r"PYMMCORE_NANO_VERSION = \"(.+)\"", content)
+    content = (SRC / "_pymmcore.cc").read_text(encoding="utf-8")
+    pmn = re.search(r"PYMMCORE_BUILD = \"(.+)\"", content)
 
     if major and minor and patch and device and pmn:
         return (
