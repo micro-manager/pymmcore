@@ -485,7 +485,13 @@ def callback_cases(pymmcore: Any, adapter_path: str) -> dict[str, dict]:
         fn()
         core.waitForSystem()
         time.sleep(0.05)
-        out[f"callback: {name}"] = {"returns": describe(sorted(calls, key=repr))}
+        # names, arg types and string args; float args (e.g. positions reported
+        # while a demo stage is still moving) and call counts depend on timing
+        sigs = {
+            tuple(a if isinstance(a, str) else type(a).__name__ for a in call)
+            for call in calls
+        }
+        out[f"callback: {name}"] = {"returns": describe(sorted(sigs))}
     core.registerCallback(None)
     del cb
     gc.collect()
