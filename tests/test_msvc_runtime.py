@@ -25,7 +25,7 @@ handle = k32.GetModuleHandleW("msvcp140.dll")
 buf = ctypes.create_unicode_buffer(32768)
 if handle:
     k32.GetModuleFileNameW(ctypes.wintypes.HMODULE(handle), buf, len(buf))
-print(buf.value)
+print("LOADED_FROM:" + buf.value)
 """
 
 QT_THEN_ADAPTER = """
@@ -54,7 +54,9 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
 def test_import_loads_system_msvcp140() -> None:
     result = _run(LOADED_FROM)
     assert result.returncode == 0, result.stderr
-    loaded = result.stdout.strip().lower()
+    # (an editable install may print rebuild output to stdout first)
+    lines = [ln for ln in result.stdout.splitlines() if ln.startswith("LOADED_FROM:")]
+    loaded = lines[-1].removeprefix("LOADED_FROM:").strip().lower()
     sysdir = ctypes.create_unicode_buffer(260)
     ctypes.windll.kernel32.GetSystemDirectoryW(sysdir, len(sysdir))  # type: ignore
     assert loaded.startswith(sysdir.value.lower()), f"msvcp140 loaded from {loaded!r}"
