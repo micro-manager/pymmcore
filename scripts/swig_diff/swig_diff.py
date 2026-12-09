@@ -623,6 +623,12 @@ def intentional(case: str, swig: dict, nano: dict) -> str | None:
         return "enums are IntEnum members"
     if case == "getLoadedDevicesOfType(99)" and "TypeError" in nano.get("mro", ()):
         return "invalid enum value raises TypeError"
+    if (
+        case == "err: setProperty(Camera, Exposure, None)"
+        and swig.get("raises") == "ValueError"
+        and nano.get("raises") == "TypeError"
+    ):
+        return "setProperty(..., None) raises TypeError instead of ValueError"
     if case == "core.foo = 1" and nano.get("raises") == "AttributeError":
         return "CMMCore has no __dict__"
     if case.startswith("pymmcore.") and case.endswith("([])"):
@@ -686,7 +692,6 @@ REVIEWED = {
         " nano raises MetadataKeyError, a KeyError and ValueError subclass)"
     ),
     "api: Metadata.readLine": "internal helper for Metadata.Restore()",
-    "err: setProperty(Camera, Exposure, None)": "SWIG ValueError, nano TypeError",
 }
 
 
