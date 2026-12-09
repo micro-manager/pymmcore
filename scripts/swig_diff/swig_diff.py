@@ -480,11 +480,25 @@ def callback_cases(pymmcore: Any, adapter_path: str) -> dict[str, dict]:
             "White Light Shutter", True
         ),
     }
+
+    # the demo stages keep firing position callbacks while they "move", so wait
+    # for quiet before and after each trigger
+    def settle() -> None:
+        core.waitForSystem()
+        deadline = time.monotonic() + 10
+        n = -1
+        while n != len(calls) and time.monotonic() < deadline:
+            n = len(calls)
+            time.sleep(0.3)
+
+    # XY last: the demo XY stage is the slowest to settle
+    xy = triggers.pop("setXYPosition(XY, 6, 7)")
+    triggers["setXYPosition(XY, 6, 7)"] = xy
     for name, fn in triggers.items():
+        settle()
         calls.clear()
         fn()
-        core.waitForSystem()
-        time.sleep(0.05)
+        settle()
         # names, arg types and string args; float args (e.g. positions reported
         # while a demo stage is still moving) and call counts depend on timing
         sigs = {
