@@ -29,7 +29,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: extractions/setup-just@v4
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
       - uses: TheMrMilchmann/setup-msvc-dev@v4
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: pymmcore-src
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
           enable-cache: true
