@@ -146,6 +146,8 @@ intentional differences:
   `(height, width)` array of packed BGRA pixels (`uint32` or `uint64`).
 - `readFromSerialPort()` returns `bytes` instead of a sequence of
   single-character strings.
+- `setProperty()` with a value of `None` raises `TypeError` (SWIG:
+  `ValueError`).
 - `getROI()`, `getXYPosition()` and `getGalvoPosition()` return tuples instead
   of lists. (Methods that return a C++ `std::vector` return tuples, as before.)
 - Enums (`DeviceType`, `PropertyType`, etc.) are `enum.IntEnum` members. They
