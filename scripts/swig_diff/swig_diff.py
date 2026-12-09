@@ -646,6 +646,20 @@ def _strip_tuple_list(obj: Any) -> Any:
     return obj
 
 
+def _mask_volatile(a: Any, b: Any) -> Any:
+    """Mask values in `a` that are volatile in `b` (only types are compared)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return {
+            k: "<volatile>"
+            if k == "value" and b.get(k) == "<volatile>"
+            else _mask_volatile(v, b.get(k))
+            for k, v in a.items()
+        }
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return [_mask_volatile(x, y) for x, y in zip(a, b)]
+    return a
+
+
 def exc_compatible(swig: dict, nano: dict) -> bool:
     """nano raises a subclass of what SWIG raised, so `except` clauses still work."""
     return "raises" in swig and swig["raises"] in nano.get("mro", ())
@@ -704,6 +718,7 @@ def compare(swig_path: str, nano_path: str) -> int:
             where = "SWIG" if n is None else "nanobind"
             unexpected.append(f"`{case}`: only ran on {where}")
             continue
+        s, n = _mask_volatile(s, n), _mask_volatile(n, s)
         if s == n:
             identical += 1
             continue
