@@ -37,20 +37,29 @@ jobs:
         with:
           arch: x64
 
+      # C++ coverage is only measured on linux (gcc + gcov): MSVC isn't supported by
+      # gcovr, and Apple clang's gcov output adds hundreds of unreachable exception
+      # branches (gcovr's exclude-throw-branches only recognizes gcc's), which made the
+      # total swing by ~11% depending on whether a macOS job uploaded.  Python coverage
+      # is still collected on every OS.
       - name: install
-        # install with coverage=true
-        run: just install true
+        run: just install ${{ matrix.platform == 'ubuntu-latest' }}
 
       - name: test
         run: uv run --no-sync pytest --color=yes -v --cov --cov-report=xml
 
       - name: cpp-coverage
-        run: uv run --no-sync gcovr --filter=src --xml coverage_cpp.xml --merge-mode-functions=merge-use-line-min
+        if: matrix.platform == 'ubuntu-latest'
+        # also writes a table to the run's summary page (incl. MMCore.cpp, which
+        # gcovr.cfg adds, but codecov drops since it isn't in this repo)
+        run: >
+          uv run --no-sync gcovr --filter=src --merge-mode-functions=merge-use-line-min
+          --xml coverage_cpp.xml --markdown "$GITHUB_STEP_SUMMARY"
 
       - uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.xml,./coverage_cpp.xml
+          files: ${{ matrix.platform == 'ubuntu-latest' && './coverage.xml,./coverage_cpp.xml' || './coverage.xml' }}
 
   test-pymmcore-plus:
     name: test pymmcore-plus ${{ matrix.os }}
