@@ -1,4 +1,4 @@
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 

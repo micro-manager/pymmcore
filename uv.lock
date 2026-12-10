@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform != 'ios'",
-    "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'ios'",
     "python_full_version >= '3.15' and sys_platform == 'ios'",
+    "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'ios'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'ios'",
     "python_full_version < '3.12' and sys_platform != 'ios'",
     "python_full_version < '3.12' and sys_platform == 'ios'",
@@ -1442,8 +1442,8 @@ version = "2.5.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform != 'ios'",
-    "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'ios'",
     "python_full_version >= '3.15' and sys_platform == 'ios'",
+    "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'ios'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'ios'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/95/b0/c7453d0b6e2073c3264468b106ee1563750cecc910965e67357e3698c83e/numpy-2.5.4.tar.gz", hash = "sha256:9a94cf751c9ad8ebaa835bcd3d40dacf8534ad086b88c38029b65123c7999d2a", size = 20866315, upload-time = "2026-10-10T20:05:31.422Z" }
@@ -1704,7 +1704,7 @@ wheels = [
 ]
 
 [[package]]
-name = "pymmcore-nano"
+name = "pymmcore"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1735,7 +1735,7 @@ dev = [
     { name = "ninja" },
     { name = "pdbpp", marker = "sys_platform != 'win32'" },
     { name = "pre-commit-uv" },
-    { name = "pymmcore-nano", extra = ["test-devices"] },
+    { name = "pymmcore", extra = ["test-devices"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-rerunfailures" },
@@ -1753,7 +1753,7 @@ docs = [
 test = [
     { name = "gcovr" },
     { name = "libclang" },
-    { name = "pymmcore-nano", extra = ["test-devices"] },
+    { name = "pymmcore", extra = ["test-devices"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-rerunfailures" },
@@ -1785,7 +1785,7 @@ dev = [
     { name = "ninja" },
     { name = "pdbpp", marker = "sys_platform != 'win32'" },
     { name = "pre-commit-uv" },
-    { name = "pymmcore-nano", extras = ["test-devices"] },
+    { name = "pymmcore", extras = ["test-devices"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-rerunfailures" },
@@ -1803,7 +1803,7 @@ docs = [
 test = [
     { name = "gcovr" },
     { name = "libclang", specifier = ">=18.1.1" },
-    { name = "pymmcore-nano", extras = ["test-devices"] },
+    { name = "pymmcore", extras = ["test-devices"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-rerunfailures" },

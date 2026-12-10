@@ -9,9 +9,9 @@ build-backend = 'mesonpy'
 
 [project]
 requires-python = ">=3.11"
-name = "pymmcore-nano"
+name = "pymmcore"
 dynamic = ['version']
-description = "Alternative python bindings for MMCore, Micro-Manager's device control layer"
+description = "Python bindings for MMCore, Micro-Manager's device control layer"
 readme = "README.md"
 license = { text = "LGPL-2.1-only" }
 authors = [
@@ -20,17 +20,29 @@ authors = [
     { name = "Talley Lambert", email = "talley.lambert@gmail.com" },
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
     "License :: OSI Approved :: GNU Lesser General Public License v2 (LGPLv2)",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Scientific/Engineering",
+    "Topic :: System :: Hardware :: Hardware Drivers",
     "Typing :: Typed",
 ]
 dependencies = ["numpy>=1.25"]
+
+[project.urls]
+homepage = "https://micro-manager.org"
+repository = "https://github.com/micro-manager/pymmcore"
 
 [project.optional-dependencies]
 test-devices = ["mm-test-adapters~=75.0"]
@@ -43,7 +55,7 @@ test = [
     "pytest-rerunfailures",
     "gcovr",
     "libclang>=18.1.1",
-    "pymmcore-nano[test-devices]",
+    "pymmcore[test-devices]",
 ]
 dev = [
     { include-group = "test" },
@@ -75,7 +87,7 @@ show_missing = true
 
 [tool.coverage.run]
 omit = ['subprojects/']
-source = ["pymmcore_nano"]
+source = ["pymmcore"]
 
 [tool.cibuildwheel]
 build-verbosity = 1
@@ -110,7 +122,7 @@ target-version = "py311"
 fix = true
 unsafe-fixes = true
 src = ["tests"]
-exclude = ["src/pymmcore_nano/_pymmcore_nano.pyi"]
+exclude = ["src/pymmcore/_pymmcore.pyi"]
 
 [tool.ruff.lint]
 pydocstyle = { convention = "numpy" }
@@ -140,8 +152,8 @@ ignore = [
 "docs/*.py" = ["A", "D"]
 
 [tool.check-wheel-contents]
-# windows wheels also carry pymmcore_nano.libs/ (msvcp140.dll, added by delvewheel);
+# windows wheels also carry pymmcore.libs/ (msvcp140.dll, added by delvewheel);
 # W010 = that dir has no python modules, W201 = it is absent from other platforms' wheels
-toplevel = ["pymmcore_nano", "pymmcore_nano.libs"]
-package = "src/pymmcore_nano"
+toplevel = ["pymmcore", "pymmcore.libs"]
+package = "src/pymmcore"
 ignore = ["W102", "W002", "W010", "W201"]

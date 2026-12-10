@@ -1,9 +1,9 @@
-site_name: "pymmcore-nano"
-site_url: https://pymmcore-plus.github.io/pymmcore-nano/
-site_description: "Alternative python bindings for MMCore, Micro-Manager's device control layer"
-repo_name: "pymmcore-plus/pymmcore-nano"
-repo_url: https://github.com/pymmcore-plus/pymmcore-nano
-watch: [mkdocs.yml, README.md, src/pymmcore_nano]
+site_name: "pymmcore"
+site_url: https://micro-manager.github.io/pymmcore/
+site_description: "Python bindings for MMCore, Micro-Manager's device control layer"
+repo_name: "micro-manager/pymmcore"
+repo_url: https://github.com/micro-manager/pymmcore
+watch: [mkdocs.yml, README.md, src/pymmcore]
 strict: true
 
 nav:
@@ -91,6 +91,6 @@ plugins:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/pymmcore-plus/pymmcore-nano
+      link: https://github.com/micro-manager/pymmcore
     - icon: fontawesome/brands/python
-      link: https://pypi.org/project/pymmcore-nano/
+      link: https://pypi.org/project/pymmcore/

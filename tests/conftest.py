@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 

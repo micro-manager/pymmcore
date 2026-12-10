@@ -18,7 +18,7 @@ MMCORE_CONFIG_H = MMCORE_SRC / "Configuration.h"
 MMDEVICE_CALLBACK_H = MMCORE_SRC / "MMEventCallback.h"
 MMDEVICE_CONSTANTS_H = MMDEVICE_SRC / "MMDeviceConstants.h"
 
-BINDINGS = ROOT / "src/_pymmcore_nano.cc"
+BINDINGS = ROOT / "src/_pymmcore.cc"
 IGNORE_MEMBERS = {"noop"}
 
 # Regex patterns for parsing bindings

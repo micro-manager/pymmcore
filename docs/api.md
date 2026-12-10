@@ -1,5 +1,5 @@
-# pymmcore_nano
+# pymmcore
 
 Module API
 
-::: pymmcore_nano
+::: pymmcore

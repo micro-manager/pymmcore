@@ -1,4 +1,4 @@
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 
@@ -13,7 +13,7 @@ def test_swig_container_names(demo_core: pmn.CMMCore) -> None:
     demo_core.loadStageSequence(z_stage, z_sequence)
 
     with pytest.warns(DeprecationWarning, match="StrVector"):
-        from pymmcore_nano import StrVector
+        from pymmcore import StrVector
     assert StrVector is list
 
     with pytest.raises(AttributeError):

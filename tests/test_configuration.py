@@ -1,4 +1,4 @@
-import pymmcore_nano as pmn
+import pymmcore as pmn
 
 
 def test_system_configuration_management(demo_core: pmn.CMMCore) -> None:

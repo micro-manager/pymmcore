@@ -18,7 +18,7 @@ namespace nb = nanobind;
 
 using namespace nb::literals;
 
-const std::string PYMMCORE_NANO_VERSION = "0";
+const std::string PYMMCORE_BUILD = "1.dev0";
 
 ///////////////// GIL_MACROS ///////////////////
 
@@ -383,10 +383,10 @@ class PyMMEventCallback : public MMEventCallback {
 };
 
 ////////////////////////////////////////////////////////////////////////////
-///////////////// main _pymmcore_nano module definition  ///////////////////
+///////////////// main _pymmcore module definition  ///////////////////
 ////////////////////////////////////////////////////////////////////////////
 
-NB_MODULE(_pymmcore_nano, m) {
+NB_MODULE(_pymmcore, m) {
     // https://nanobind.readthedocs.io/en/latest/faq.html#why-am-i-getting-errors-about-leaked-functions-and-types
     nb::set_leak_warnings(false);
 
@@ -404,10 +404,10 @@ NB_MODULE(_pymmcore_nano, m) {
         std::tuple(CMMCore::getMMCoreVersionMajor(), CMMCore::getMMCoreVersionMinor(),
                    CMMCore::getMMCoreVersionPatch());
     // the final combined version
-    m.attr("PYMMCORE_NANO_VERSION") = PYMMCORE_NANO_VERSION;
+    m.attr("PYMMCORE_BUILD") = PYMMCORE_BUILD;
     m.attr("__version__") = version + "." +
                             std::to_string(CMMCore::getMMDeviceDeviceInterfaceVersion()) + "." +
-                            PYMMCORE_NANO_VERSION;
+                            PYMMCORE_BUILD;
 
 #ifdef MATCH_SWIG
     m.attr("_MATCH_SWIG") = 1;
@@ -841,7 +841,7 @@ A configuration is a collection of device property settings.
     nb::class_<MMEventCallback, PyMMEventCallback>(m, "MMEventCallback", R"doc(
 Interface for receiving events from MMCore.
 
-Use by passing an instance to [`CMMCore.registerCallback`][pymmcore_nano.CMMCore.registerCallback].
+Use by passing an instance to [`CMMCore.registerCallback`][pymmcore.CMMCore.registerCallback].
 )doc")
         .def(nb::init<>())
 
