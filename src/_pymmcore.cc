@@ -1782,7 +1782,7 @@ MMCore will send notifications on internal events using this interface
         .def("getPumpVolume", &CMMCore::getPumpVolume, "pumpLabel"_a RGIL)
         .def("setPumpMaxVolume", &CMMCore::setPumpMaxVolume, "pumpLabel"_a, "volume"_a RGIL)
         .def("getPumpMaxVolume", &CMMCore::getPumpMaxVolume, "pumpLabel"_a RGIL)
-        .def("setPumpFlowrate", &CMMCore::setPumpFlowrate, "pumpLabel"_a, "volume"_a RGIL)
+        .def("setPumpFlowrate", &CMMCore::setPumpFlowrate, "pumpLabel"_a, "flowrate"_a RGIL)
         .def("getPumpFlowrate", &CMMCore::getPumpFlowrate, "pumpLabel"_a RGIL)
         .def("pumpStart", &CMMCore::pumpStart, "pumpLabel"_a RGIL)
         .def("pumpDispenseDurationSeconds", &CMMCore::pumpDispenseDurationSeconds, "pumpLabel"_a, "seconds"_a RGIL)

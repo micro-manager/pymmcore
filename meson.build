@@ -3,7 +3,7 @@
 project(
   'pymmcore',
   'cpp',
-version : '12.5.1.75.1.dev0',
+version : '12.6.0.75.1.dev0',
   meson_version : '>=1.4.0',
   default_options : ['cpp_std=c++17']
 )
