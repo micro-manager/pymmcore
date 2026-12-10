@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import enum
 import time
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
 
 import numpy as np
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -19,21 +20,6 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0, interval=0.
             return True
         time.sleep(interval)
     raise TimeoutError("Timed out waiting for condition")
-
-
-def _wait_until_stderr(
-    capfd: pytest.CaptureFixture, expected: str, timeout: float = 6.0, interval=0.05
-):
-    accumulated = ""
-    start = time.perf_counter()
-    while time.perf_counter() - start < timeout:
-        accumulated += capfd.readouterr().err
-        if expected in accumulated:
-            return True
-        time.sleep(interval)
-    raise TimeoutError(
-        f"Timed out waiting for {expected!r} in stderr. Got: {accumulated!r}"
-    )
 
 
 def test_version():
@@ -62,7 +48,7 @@ def test_bare_core() -> None:
     assert api_version_info.startswith("Device API version")
     assert str(pmn.DEVICE_INTERFACE_VERSION) in api_version_info
     assert mmc.getVersionInfo().startswith("MMCore version")
-    assert mmc.getLoadedDevices() == ["Core"]
+    assert mmc.getLoadedDevices() == ("Core",)
     timeout = mmc.getTimeoutMs()
     assert timeout > 0
     mmc.setTimeoutMs(1000)
@@ -125,7 +111,7 @@ def test_device_loading(core: pmn.CMMCore) -> None:
     assert core.getDeviceInitializationState(LABEL)
     core.reset()
     assert LABEL not in core.getLoadedDevices()
-    assert core.getLoadedDevices() == ["Core"]
+    assert core.getLoadedDevices() == ("Core",)
     with pytest.raises(pmn.CMMError, match=f'No device with label "{LABEL}"'):
         assert core.getDeviceInitializationState(LABEL)
 
@@ -151,60 +137,58 @@ def test_device_loading(core: pmn.CMMCore) -> None:
 #    void registerCallback(MMEventCallback* cb);
 
 
-# have to use capfd to capture stderr, capsys won't work
-# Flaky on macOS CI: capfd occasionally returns partial/null-filled reads
-@pytest.mark.flaky(reruns=2)
-def test_core_logging(capfd: pytest.CaptureFixture, tmp_path: Path) -> None:
-    mmc = pmn.CMMCore()
-    # no file logging at start
-    assert not mmc.getPrimaryLogFile()
-    # stderr logging disabled at start
-    msg = "test logging"
-    mmc.logMessage(msg)
-    with pytest.raises(TimeoutError):
-        _wait_until_stderr(capfd, msg, timeout=0.1)
+def test_core_logging(stderr_to_file: Callable, tmp_path: Path) -> None:
+    with stderr_to_file() as stderr_text:
+        mmc = pmn.CMMCore()
+        # no file logging at start
+        assert not mmc.getPrimaryLogFile()
+        # stderr logging disabled at start
+        msg = "test logging"
+        mmc.logMessage(msg)
+        with pytest.raises(TimeoutError):
+            _wait_until(lambda: msg in stderr_text(), timeout=0.1)
 
-    # test file logging
-    logfile = tmp_path / "test.log"
-    mmc.setPrimaryLogFile(logfile)
-    assert mmc.getPrimaryLogFile() == str(logfile)
-    msg = "test file logging"
-    mmc.logMessage(msg)
-    _wait_until(lambda: msg in logfile.read_text())
-    mmc.setPrimaryLogFile("")
-    assert not mmc.getPrimaryLogFile()
-    logfile.write_text("")
-    mmc.logMessage(msg)
-    with pytest.raises(TimeoutError):
-        _wait_until(lambda: msg in logfile.read_text(), timeout=0.1)
+        # test file logging
+        logfile = tmp_path / "test.log"
+        mmc.setPrimaryLogFile(logfile)
+        assert mmc.getPrimaryLogFile() == str(logfile)
+        msg = "test file logging"
+        mmc.logMessage(msg)
+        _wait_until(lambda: msg in logfile.read_text())
+        mmc.setPrimaryLogFile("")
+        assert not mmc.getPrimaryLogFile()
+        logfile.write_text("")
+        mmc.logMessage(msg)
+        with pytest.raises(TimeoutError):
+            _wait_until(lambda: msg in logfile.read_text(), timeout=0.1)
 
-    # secondary log file
-    logfile2 = tmp_path / "test2.log"
-    handle = mmc.startSecondaryLogFile(logfile2, enableDebug=True)
-    assert isinstance(handle, int)
-    assert not logfile2.read_text()
-    msg = "test secondary file logging"
-    mmc.logMessage(msg)
-    _wait_until(lambda: msg in logfile2.read_text())
-    mmc.stopSecondaryLogFile(handle)
+        # secondary log file
+        logfile2 = tmp_path / "test2.log"
+        handle = mmc.startSecondaryLogFile(logfile2, enableDebug=True)
+        assert isinstance(handle, int)
+        assert not logfile2.read_text()
+        msg = "test secondary file logging"
+        mmc.logMessage(msg)
+        _wait_until(lambda: msg in logfile2.read_text())
+        mmc.stopSecondaryLogFile(handle)
 
-    # test stderr logging
-    mmc.enableStderrLog(True)
-    assert mmc.stderrLogEnabled()
-    msg = "test stderr logging"
-    mmc.logMessage(msg)
-    _wait_until_stderr(capfd, f"[IFO,App] {msg}")
+        # test stderr logging
+        mmc.enableStderrLog(True)
+        assert mmc.stderrLogEnabled()
+        msg = "test stderr logging"
+        mmc.logMessage(msg)
+        _wait_until(lambda: f"[IFO,App] {msg}" in stderr_text(), timeout=6)
 
-    # test debug logging
-    assert not mmc.debugLogEnabled()
-    mmc.enableDebugLog(True)
-    assert mmc.debugLogEnabled()
-    msg = "test debug logging"
-    mmc.logMessage(msg, True)  # log only in debug mode
-    _wait_until_stderr(capfd, f"[dbg,App] {msg}")
+        # test debug logging
+        assert not mmc.debugLogEnabled()
+        mmc.enableDebugLog(True)
+        assert mmc.debugLogEnabled()
+        msg = "test debug logging"
+        mmc.logMessage(msg, True)  # log only in debug mode
+        _wait_until(lambda: f"[dbg,App] {msg}" in stderr_text(), timeout=6)
 
-    mmc.enableStderrLog(False)
-    assert not mmc.stderrLogEnabled()
+        mmc.enableStderrLog(False)
+        assert not mmc.stderrLogEnabled()
 
 
 def test_core(demo_core: pmn.CMMCore) -> None:
@@ -267,10 +251,6 @@ def test_camera_snap(demo_core: pmn.CMMCore) -> None:
     demo_core.snapImage()
     img = demo_core.getImage()
     assert isinstance(img, np.ndarray)
-    assert not img.flags.writeable
-    with pytest.raises(ValueError, match="assignment destination is read-only"):
-        img[0, 0] = 0
-    img = img.copy()
     assert img.flags.writeable
 
     assert img.dtype == np.uint16
@@ -301,6 +281,14 @@ def test_camera_snap(demo_core: pmn.CMMCore) -> None:
     demo_core.snapImage()
     img5 = demo_core.getImage(0)  # also testing overloaded method with channel
     assert img5.shape == (256, 128, 3)  # new shape
+
+
+def test_images_are_writeable_copies(demo_core: pmn.CMMCore) -> None:
+    demo_core.snapImage()
+    img = demo_core.getImage()
+    original = img.copy()
+    img -= 1  # modifying the returned image in place should just work...
+    assert np.array_equal(demo_core.getImage(), original)  # ...and not touch the core
 
 
 def test_image_processor(demo_core: pmn.CMMCore) -> None:
@@ -353,6 +341,23 @@ def test_get_image_metadata(demo_core: pmn.CMMCore) -> None:
 
     with pytest.raises(KeyError, match="Undefined metadata key"):
         md.GetSingleTag("NumberOfComponents")
+
+
+def test_metadata_mapping_interface() -> None:
+    md = pmn.Metadata()
+    md["k"] = "v"
+    assert md["k"] == "v"
+    assert md.HasTag("k")
+    assert list(md.GetKeys()) == ["k"]
+
+    # overwriting replaces the tag rather than adding a new one
+    md["k"] = "v2"
+    assert md["k"] == "v2"
+    assert list(md.GetKeys()) == ["k"]
+
+    del md["k"]
+    assert not md.HasTag("k")
+    assert list(md.GetKeys()) == []
 
 
 def test_image_sequence(demo_core: pmn.CMMCore) -> None:
@@ -427,6 +432,32 @@ def test_image_sequence_errors(demo_core: pmn.CMMCore) -> None:
         demo_core.popNextImageMD(md)
     with pytest.raises(pmn.CMMError):
         demo_core.getNBeforeLastImageMD(0, md)
+
+
+@pytest.mark.parametrize(
+    "error_type, bad_call",
+    [
+        (ValueError, lambda core: core.setConfig("Channel", "NoSuchPreset")),
+        (ValueError, lambda core: core.loadDevice("Camera", "DemoCamera", "DCam")),
+        (OSError, lambda core: core.loadSystemConfiguration("/no/such/file.cfg")),
+        (IndexError, lambda core: core.popNextImage()),
+        (RuntimeError, lambda core: core.getProperty("NoSuchDevice", "Prop")),
+    ],
+)
+def test_error_types(
+    demo_core: pmn.CMMCore, error_type: type, bad_call: Callable[[pmn.CMMCore], object]
+) -> None:
+    # same builtin exception types as pymmcore (SWIG), but always a CMMError too
+    with pytest.raises(error_type) as exc_info:
+        bad_call(demo_core)
+    assert isinstance(exc_info.value, pmn.CMMError)
+
+
+def test_metadata_key_error() -> None:
+    with pytest.raises(KeyError):
+        pmn.Metadata().GetSingleTag("nope")
+    with pytest.raises(ValueError):  # what pymmcore (SWIG) raises
+        pmn.Metadata().GetSingleTag("nope")
 
 
 def test_img_seq_no_camera(demo_core: pmn.CMMCore) -> None:

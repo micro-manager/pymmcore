@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -19,21 +20,6 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0, interval=0.
             return True
         time.sleep(interval)
     raise TimeoutError("Timed out waiting for condition")
-
-
-def _wait_until_stderr(
-    capfd: pytest.CaptureFixture, expected: str, timeout: float = 6.0, interval=0.05
-):
-    accumulated = ""
-    start = time.perf_counter()
-    while time.perf_counter() - start < timeout:
-        accumulated += capfd.readouterr().err
-        if expected in accumulated:
-            return True
-        time.sleep(interval)
-    raise TimeoutError(
-        f"Timed out waiting for {expected!r} in stderr. Got: {accumulated!r}"
-    )
 
 
 # ── LogLevel enum ─────────────────────────────────────────────────────────────
@@ -54,9 +40,7 @@ def test_log_level_is_arithmetic() -> None:
     assert pmn.LogLevel.LogLevelCritical > pmn.LogLevel.LogLevelTrace
 
 
-@pytest.mark.skipif(
-    not pmn._pymmcore_nano._MATCH_SWIG, reason="SWIG compat not enabled"
-)
+@pytest.mark.skipif(not pmn._pymmcore._MATCH_SWIG, reason="SWIG compat not enabled")
 def test_log_level_swig_compat() -> None:
     """Module-level int attrs exist for SWIG compatibility."""
     assert pmn.LogLevelTrace == 0
@@ -151,15 +135,15 @@ def test_log_filtered_by_level(core: pmn.CMMCore, tmp_path: Path) -> None:
     assert "should-not-appear" not in text
 
 
-@pytest.mark.flaky(reruns=2)
-def test_log_to_stderr(
-    core: pmn.CMMCore, capfd: pytest.CaptureFixture, tmp_path: Path
-) -> None:
-    core.enableStderrLog(True)
-    core.setPrimaryLogLevel(pmn.LogLevel.LogLevelTrace)
-    core.log("stderr-test-msg", pmn.LogLevel.LogLevelWarning, "test-logger")
-    _wait_until_stderr(capfd, "[WRN,test-logger] stderr-test-msg")
-    core.enableStderrLog(False)
+def test_log_to_stderr(core: pmn.CMMCore, stderr_to_file: Callable) -> None:
+    with stderr_to_file() as stderr_text:
+        core.enableStderrLog(True)
+        core.setPrimaryLogLevel(pmn.LogLevel.LogLevelTrace)
+        core.log("stderr-test-msg", pmn.LogLevel.LogLevelWarning, "test-logger")
+        _wait_until(
+            lambda: "[WRN,test-logger] stderr-test-msg" in stderr_text(), timeout=6
+        )
+        core.enableStderrLog(False)
 
 
 # ── setPrimaryLogFileRotation ─────────────────────────────────────────────────
@@ -187,17 +171,27 @@ def test_rotation_creates_backup_files(core: pmn.CMMCore, tmp_path: Path) -> Non
         )
 
     def _all_log_text() -> str:
-        return "".join(f.read_text() for f in tmp_path.iterdir())
+        # MMCore's logging thread renames and recreates test.log as it rotates,
+        # so a file we just listed may already be gone by the time we read it
+        text = []
+        for f in tmp_path.iterdir():
+            try:
+                text.append(f.read_text())
+            except FileNotFoundError:
+                pass
+        return "".join(text)
 
-    _wait_until(lambda: "rotation-fill-0199" in _all_log_text())
+    def _rotated_files() -> list[Path]:
+        return [f for f in tmp_path.iterdir() if f.name.startswith("test_")]
 
-    # check that at least one rotated file was created
-    rotated = [
-        f for f in tmp_path.iterdir() if f.name.startswith("test") and f != logfile
-    ]
-    assert len(rotated) > 0, f"Expected rotated log files in {tmp_path}"
+    # The sink writes a whole batch of entries before checking whether to rotate,
+    # so the last entry can be visible in test.log before the rotation happens.
+    # Wait for the rotation itself, not just the last entry.
+    _wait_until(
+        lambda: "rotation-fill-0199" in _all_log_text() and len(_rotated_files()) > 0
+    )
     # should not exceed maxBackupCount
-    assert len(rotated) <= 2
+    assert len(_rotated_files()) <= 2
 
 
 # ── setStderrLogLevel / getStderrLogLevel ─────────────────────────────────────
@@ -218,19 +212,19 @@ def test_set_stderr_log_level_accepts_all_values(core: pmn.CMMCore) -> None:
 
 
 def test_stderr_log_level_filters_output(
-    core: pmn.CMMCore, capfd: pytest.CaptureFixture
+    core: pmn.CMMCore, stderr_to_file: Callable
 ) -> None:
-    core.enableStderrLog(True)
-    core.setStderrLogLevel(pmn.LogLevel.LogLevelWarning)
+    with stderr_to_file() as stderr_text:
+        core.enableStderrLog(True)
+        core.setStderrLogLevel(pmn.LogLevel.LogLevelWarning)
 
-    core.log("stderr-should-appear", pmn.LogLevel.LogLevelError)
-    _wait_until_stderr(capfd, "stderr-should-appear")
+        core.log("stderr-should-appear", pmn.LogLevel.LogLevelError)
+        _wait_until(lambda: "stderr-should-appear" in stderr_text(), timeout=6)
 
-    core.log("stderr-should-not-appear", pmn.LogLevel.LogLevelDebug)
-    time.sleep(0.2)
-    captured = capfd.readouterr().err
-    assert "stderr-should-not-appear" not in captured
-    core.enableStderrLog(False)
+        core.log("stderr-should-not-appear", pmn.LogLevel.LogLevelDebug)
+        time.sleep(0.2)
+        assert "stderr-should-not-appear" not in stderr_text()
+        core.enableStderrLog(False)
 
 
 # ── interaction with legacy APIs ──────────────────────────────────────────────

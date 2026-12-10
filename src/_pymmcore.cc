@@ -3,7 +3,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
-#include <nanobind/stl/vector.h>
+#include "vector_as_tuple.h"
 #include <nanobind/trampoline.h>
 
 #include "ImageMetadata.h"
@@ -18,7 +18,7 @@ namespace nb = nanobind;
 
 using namespace nb::literals;
 
-const std::string PYMMCORE_NANO_VERSION = "0";
+const std::string PYMMCORE_BUILD = "1.dev0";
 
 ///////////////// GIL_MACROS ///////////////////
 
@@ -35,8 +35,8 @@ const std::string PYMMCORE_NANO_VERSION = "0";
 
 ///////////////// NUMPY ARRAY HELPERS ///////////////////
 
-// Alias for read-only NumPy array
-using np_array = nb::ndarray<nb::numpy, nb::ro>;
+// Alias for the NumPy arrays we return (each one owns a private copy of the data)
+using np_array = nb::ndarray<nb::numpy>;
 using StrVec = std::vector<std::string>;
 
 // Helper function to allocate a new buffer, copy the data,
@@ -58,7 +58,7 @@ np_array make_np_array_from_copy(const void *src, size_t nbytes,
 }
 
 /**
- * @brief Creates a read-only NumPy array for pBuf for a given width, height,
+ * @brief Creates a NumPy array for pBuf for a given width, height,
  * etc. These parameters are are gleaned either from image metadata or core
  * methods.
  *
@@ -92,9 +92,10 @@ np_array build_rgb_np_array(CMMCore &core, void *pBuf, unsigned width, unsigned 
     const unsigned out_byteDepth = byteDepth / 4;
 
     std::initializer_list<size_t> shape = {height, width, 3};
-    // Note the negative stride for the last dimension, data comes in as BGRA
-    // we want to invert that to be ARGB
-    std::initializer_list<int64_t> strides = {width * byteDepth, byteDepth, -1};
+    // Strides are in *elements* (each out_byteDepth bytes), not bytes: each pixel
+    // holds 4 components, and the negative stride on the last dimension walks the
+    // BGRA source backwards (starting at R, see `offset` below) to yield RGB.
+    std::initializer_list<int64_t> strides = {width * 4, 4, -1};
 
     // Determine the dtype based on per-channel size.
     nb::dlpack::dtype dtype;
@@ -114,7 +115,7 @@ np_array build_rgb_np_array(CMMCore &core, void *pBuf, unsigned width, unsigned 
     return make_np_array_from_copy(pBuf, nbytes, shape, strides, dtype, offset);
 }
 
-/** @brief Create a read-only NumPy array using core methods
+/** @brief Create a NumPy array using core methods
  *  getImageWidth/getImageHeight/getBytesPerPixel/getNumberOfComponents
  */
 np_array create_image_array(CMMCore &core, void *pBuf) {
@@ -131,7 +132,7 @@ np_array create_image_array(CMMCore &core, void *pBuf) {
 }
 
 /**
- * @brief Creates a read-only NumPy array for pBuf by using
+ * @brief Creates a NumPy array for pBuf by using
  * width/height/pixelType from a metadata object if possible, otherwise falls
  * back to core methods.
  *
@@ -209,6 +210,65 @@ void validate_slm_image(const nb::ndarray<uint8_t, nb::c_contig> &pixels, long e
     }
 }
 
+///////////////// Exceptions ///////////////////
+
+// Python exception types raised for a CMMError.  Each subclass derives from both
+// CMMError (a RuntimeError) and the builtin type that pymmcore (SWIG) raises for
+// the same error code, so `except CMMError` and e.g. `except ValueError` both work.
+struct CMMErrorTypes {
+    PyObject *base, *value_error, *os_error, *index_error, *memory_error;
+};
+
+// Same mapping as cmmerror_swig_exception_code() in pymmcore's pymmcore_swig.i
+PyObject *cmmerror_type(const CMMErrorTypes &types, int code) {
+    switch (code) {
+    case MMERR_BadAffineTransform:
+    case MMERR_BadConfigName:
+    case MMERR_DuplicateConfigGroup:
+    case MMERR_DuplicateLabel:
+    case MMERR_InvalidContents:
+    case MMERR_InvalidCoreProperty:
+    case MMERR_InvalidCoreValue:
+    case MMERR_InvalidLabel:
+    case MMERR_InvalidPropertyBlock:
+    case MMERR_InvalidSerialDevice:
+    case MMERR_InvalidShutterDevice:
+    case MMERR_InvalidSpecificDevice:
+    case MMERR_InvalidStageDevice:
+    case MMERR_InvalidStateDevice:
+    case MMERR_InvalidXYStageDevice:
+    case MMERR_NoConfigGroup:
+    case MMERR_NoConfiguration:
+    case MMERR_NullPointerException:
+    case MMERR_PropertyNotInCache:
+    case MMERR_SetPropertyFailed:
+    case MMERR_UnexpectedDevice: return types.value_error;
+    case MMERR_FileOpenFailed:
+    case MMERR_InvalidCFGEntry:
+    case MMERR_InvalidConfigurationFile:
+    case MMERR_LoadLibraryFailed: return types.os_error;
+    case MMERR_CircularBufferEmpty:
+    case MMERR_InvalidConfigurationIndex: return types.index_error;
+    case MMERR_CircularBufferFailedToInitialize:
+    case MMERR_OutOfMemory: return types.memory_error;
+    default: return types.base;
+    }
+}
+
+///////////////// CMMCore subclass that releases the GIL on destruction ////////////
+
+// ~CMMCore() calls registerCallback(nullptr), which joins MMCore's notification
+// thread. That thread may be waiting for the GIL to deliver a Python callback,
+// and nanobind runs C++ destructors with the GIL held, so `del core` deadlocks.
+// Unregister with the GIL released first (SWIG releases it around `delete`).
+class PyCMMCore : public CMMCore {
+  public:
+    ~PyCMMCore() {
+        nb::gil_scoped_release release;
+        registerCallback(nullptr);
+    }
+};
+
 ///////////////// Trampoline class for MMEventCallback ///////////////////
 
 // Allow Python to override virtual functions in MMEventCallback
@@ -216,8 +276,7 @@ void validate_slm_image(const nb::ndarray<uint8_t, nb::c_contig> &pixels, long e
 
 class PyMMEventCallback : public MMEventCallback {
   public:
-    NB_TRAMPOLINE(MMEventCallback,
-                  15); // Total number of overridable virtual methods.
+    NB_TRAMPOLINE(MMEventCallback);
 
     void onPropertiesChanged() override { NB_OVERRIDE(onPropertiesChanged); }
 
@@ -292,10 +351,10 @@ void registerAndStoreBridgeAdapter(CMMCore &core, const std::string &adapterName
 }
 
 ////////////////////////////////////////////////////////////////////////////
-///////////////// main _pymmcore_nano module definition  ///////////////////
+///////////////// main _pymmcore module definition  ///////////////////
 ////////////////////////////////////////////////////////////////////////////
 
-NB_MODULE(_pymmcore_nano, m) {
+NB_MODULE(_pymmcore, m) {
     // https://nanobind.readthedocs.io/en/latest/faq.html#why-am-i-getting-errors-about-leaked-functions-and-types
     nb::set_leak_warnings(false);
 
@@ -362,10 +421,10 @@ NB_MODULE(_pymmcore_nano, m) {
         std::tuple(CMMCore::getMMCoreVersionMajor(), CMMCore::getMMCoreVersionMinor(),
                    CMMCore::getMMCoreVersionPatch());
     // the final combined version
-    m.attr("PYMMCORE_NANO_VERSION") = PYMMCORE_NANO_VERSION;
+    m.attr("PYMMCORE_BUILD") = PYMMCORE_BUILD;
     m.attr("__version__") = version + "." +
                             std::to_string(CMMCore::getMMDeviceDeviceInterfaceVersion()) + "." +
-                            PYMMCORE_NANO_VERSION;
+                            PYMMCORE_BUILD;
 
 #ifdef MATCH_SWIG
     m.attr("_MATCH_SWIG") = 1;
@@ -491,6 +550,8 @@ NB_MODULE(_pymmcore_nano, m) {
     m.attr("g_Keyword_Pressure_Measured") = MM::g_Keyword_Pressure_Measured;
     m.attr("g_Keyword_Metadata_CameraLabel") = MM::g_Keyword_Metadata_CameraLabel;
     m.attr("g_Keyword_Metadata_Exposure") = MM::g_Keyword_Metadata_Exposure;
+    // typo kept for compatibility with pymmcore (SWIG) and MMDevice itself
+    m.attr("g_Keyword_Meatdata_Exposure") = MM::g_Keyword_Metadata_Exposure;
     m.attr("g_Keyword_Metadata_Height") = MM::g_Keyword_Metadata_Height;
     m.attr("g_Keyword_Metadata_ImageNumber") = MM::g_Keyword_Metadata_ImageNumber;
     m.attr("g_Keyword_Metadata_ROI_X") = MM::g_Keyword_Metadata_ROI_X;
@@ -713,7 +774,7 @@ A configuration is a collection of device property settings.
              })
         .def("__setitem__",
              [](Metadata &self, const std::string &key, const std::string &value) {
-                 MetadataSingleTag tag(key.c_str(), "__", false);
+                 MetadataSingleTag tag(key.c_str(), "_", false);
                  tag.SetValue(value.c_str());
                  self.SetTag(tag);
              })
@@ -799,7 +860,7 @@ A configuration is a collection of device property settings.
 Interface for receiving events from MMCore.
 
 
-Use by passing an instance to [`CMMCore.registerCallback`][pymmcore_nano.CMMCore.registerCallback].
+Use by passing an instance to [`CMMCore.registerCallback`][pymmcore.CMMCore.registerCallback].
 )doc")
         .def(nb::init<>())
 
@@ -838,21 +899,46 @@ Use by passing an instance to [`CMMCore.registerCallback`][pymmcore_nano.CMMCore
 
     //////////////////// Exceptions ////////////////////
 
-    // Register the exception with RuntimeError as the base
-    // NOTE:
-    // at the moment, we're not exposing all of the methods on the CMMErrors class
-    // because this is far simpler... but we could expose more if needed
-    // this will expose pymmcore_nano.CMMErrors as a subclass of RuntimeError
-    // and a basic message will be propagated, for example:
-    // CMMError('Failed to load device "SomeDevice" from adapter module
-    // "SomeModule"')
-    nb::exception<CMMError>(m, "CMMError", PyExc_RuntimeError);
-    nb::exception<MetadataKeyError>(m, "MetadataKeyError", PyExc_KeyError);
+    // CMMError is a RuntimeError; errors with a code that pymmcore (SWIG) maps to
+    // another builtin type are raised as a subclass of both (see cmmerror_type).
+    nb::exception<CMMError> cmmError(m, "CMMError", PyExc_RuntimeError);
+    auto cmmErrorSubclass = [&](const char *name, PyObject *builtin) {
+        std::string qualname = nb::cast<std::string>(m.attr("__name__")) + "." + name;
+        nb::object type = nb::steal(PyErr_NewException(
+            qualname.c_str(), nb::make_tuple(cmmError, nb::handle(builtin)).ptr(), nullptr));
+        if (!type.is_valid())
+            throw nb::python_error();
+        m.attr(name) = type;
+        return type.release().ptr(); // cmmErrorTypes keeps a reference for good
+    };
+    static CMMErrorTypes cmmErrorTypes{
+        cmmError.inc_ref().ptr(),
+        cmmErrorSubclass("CMMValueError", PyExc_ValueError),
+        cmmErrorSubclass("CMMOSError", PyExc_OSError),
+        cmmErrorSubclass("CMMIndexError", PyExc_IndexError),
+        cmmErrorSubclass("CMMMemoryError", PyExc_MemoryError),
+    };
+    // registered last, so it is tried before the plain CMMError translator above
+    nb::register_exception_translator(
+        [](const std::exception_ptr &p, void *payload) {
+            try {
+                std::rethrow_exception(p);
+            } catch (const CMMError &e) {
+                auto &types = *static_cast<CMMErrorTypes *>(payload);
+                PyErr_SetString(cmmerror_type(types, e.getCode()), e.getMsg().c_str());
+            }
+        },
+        &cmmErrorTypes);
+
+    // pymmcore (SWIG) raises ValueError for a missing metadata key
+    nb::exception<MetadataKeyError>(
+        m, "MetadataKeyError",
+        nb::make_tuple(nb::handle(PyExc_KeyError), nb::handle(PyExc_ValueError)));
     nb::exception<MetadataIndexError>(m, "MetadataIndexError", PyExc_IndexError);
 
     //////////////////// MMCore ////////////////////
 
-    nb::class_<CMMCore>(m, "CMMCore", R"doc(
+    nb::class_<PyCMMCore>(m, "CMMCore", R"doc(
 The main MMCore object.
 
 
@@ -864,8 +950,10 @@ programming.
         .def(
             "loadSystemConfiguration",
             // accept any object that can be cast to a string (e.g. Path)
-            [](CMMCore &self, nb::object fileName) {
-                self.loadSystemConfiguration(nb::str(fileName).c_str());
+            [](PyCMMCore &self, nb::object fileName) {
+                std::string path = nb::str(fileName).c_str();
+                nb::gil_scoped_release gil;
+                self.loadSystemConfiguration(path.c_str());
             },
             "fileName"_a,
             nb::sig("def loadSystemConfiguration(self, fileName: str | os.PathLike) -> None"),
@@ -880,7 +968,7 @@ programming.
         .def_static("getMMDeviceDeviceInterfaceVersion", &CMMCore::getMMDeviceDeviceInterfaceVersion RGIL)
         .def("loadDevice", &CMMCore::loadDevice, "label"_a, "moduleName"_a, "deviceName"_a RGIL)
         .def("unloadDevice", &CMMCore::unloadDevice, "label"_a RGIL)
-        .def("unloadAllDevices", &CMMCore::unloadAllDevices)
+        .def("unloadAllDevices", &CMMCore::unloadAllDevices RGIL)
         .def("initializeAllDevices", &CMMCore::initializeAllDevices RGIL)
         .def("initializeDevice", &CMMCore::initializeDevice, "label"_a RGIL)
         .def("getDeviceInitializationState", &CMMCore::getDeviceInitializationState, "label"_a RGIL)
@@ -906,9 +994,10 @@ MMCore will send notifications on internal events using this interface
         .def(
             "setPrimaryLogFile",
             // accept any object that can be cast to a string (e.g. Path)
-            [](CMMCore &self, nb::object filename, bool truncate) {
-                // convert to string
-                self.setPrimaryLogFile(nb::str(filename).c_str(), truncate);
+            [](PyCMMCore &self, nb::object filename, bool truncate) {
+                std::string path = nb::str(filename).c_str();
+                nb::gil_scoped_release gil;
+                self.setPrimaryLogFile(path.c_str(), truncate);
             },
             "filename"_a,
             "truncate"_a = false )
@@ -929,13 +1018,15 @@ MMCore will send notifications on internal events using this interface
         .def(
             "startSecondaryLogFile",
             // accept any object that can be cast to a string (e.g. Path)
-            [](CMMCore &self,
+            [](PyCMMCore &self,
                nb::object filename,
                bool enableDebug,
                bool truncate,
                bool synchronous) {
-                return self.startSecondaryLogFile(nb::str(filename).c_str(), enableDebug,
-                                                  truncate, synchronous);
+                std::string path = nb::str(filename).c_str();
+                nb::gil_scoped_release gil;
+                return self.startSecondaryLogFile(path.c_str(), enableDebug, truncate,
+                                                  synchronous);
             },
             "filename"_a,
             "enableDebug"_a,
@@ -1119,7 +1210,7 @@ MMCore will send notifications on internal events using this interface
         .def("getPixelSizeUm", nb::overload_cast<bool>(&CMMCore::getPixelSizeUm), "cached"_a RGIL)
         .def("getPixelSizeUmByID", &CMMCore::getPixelSizeUmByID, "resolutionID"_a RGIL)
         .def("getPixelSizeAffine",
-             [](CMMCore &self) {
+             [](PyCMMCore &self) {
                 std::vector<double> v;
                 {
                     nb::gil_scoped_release gil;
@@ -1129,7 +1220,7 @@ MMCore will send notifications on internal events using this interface
              },
              nb::sig("def getPixelSizeAffine(self) -> tuple[float, float, float, float, float, float]"))
         .def("getPixelSizeAffine",
-             [](CMMCore &self, bool cached) {
+             [](PyCMMCore &self, bool cached) {
                 std::vector<double> v;
                 {
                     nb::gil_scoped_release gil;
@@ -1139,7 +1230,7 @@ MMCore will send notifications on internal events using this interface
              }, "cached"_a,
              nb::sig("def getPixelSizeAffine(self, cached: bool) -> tuple[float, float, float, float, float, float]"))
         .def("getPixelSizeAffineByID",
-             [](CMMCore &self, const char *resolutionID) {
+             [](PyCMMCore &self, const char *resolutionID) {
                 std::vector<double> v;
                 {
                     nb::gil_scoped_release gil;
@@ -1201,14 +1292,14 @@ MMCore will send notifications on internal events using this interface
              "xSize"_a,
              "ySize"_a RGIL)
         .def("getROI",
-             [](CMMCore &self) {
+             [](PyCMMCore &self) {
                 int x, y, xSize, ySize;
                 self.getROI(x, y, xSize, ySize);            // Call C++ method
                 return std::make_tuple(x, y, xSize, ySize); // Return a tuple
              } RGIL)
         .def(
             "getROI",
-            [](CMMCore &self, const char *label) {
+            [](PyCMMCore &self, const char *label) {
                 int x, y, xSize, ySize;
                 self.getROI(label, x, y, xSize, ySize);     // Call the C++ method
                 return std::make_tuple(x, y, xSize, ySize); // Return as Python tuple
@@ -1219,14 +1310,24 @@ MMCore will send notifications on internal events using this interface
         .def("isMultiROIEnabled", &CMMCore::isMultiROIEnabled RGIL)
         .def("setMultiROI", &CMMCore::setMultiROI, "xs"_a, "ys"_a, "widths"_a, "heights"_a RGIL)
         .def("getMultiROI",
-             [](CMMCore &self) -> std::tuple<std::vector<unsigned>,
-                                             std::vector<unsigned>,
-                                             std::vector<unsigned>,
-                                             std::vector<unsigned>> {
+             [](PyCMMCore &self) {
                 std::vector<unsigned> xs, ys, widths, heights;
-                self.getMultiROI(xs, ys, widths, heights);
-                return {xs, ys, widths, heights};
-             } RGIL)
+                {
+                    nb::gil_scoped_release gil;
+                    self.getMultiROI(xs, ys, widths, heights);
+                }
+                // lists, to match pymmcore-plus's getMultiROI on pymmcore (SWIG),
+                // which takes output parameters instead of returning anything
+                auto to_list = [](const std::vector<unsigned> &v) {
+                    nb::list out;
+                    for (unsigned i : v)
+                        out.append(i);
+                    return out;
+                };
+                return nb::make_tuple(to_list(xs), to_list(ys), to_list(widths),
+                                      to_list(heights));
+             },
+             nb::sig("def getMultiROI(self) -> tuple[list[int], list[int], list[int], list[int]]"))
 
         .def("setExposure", nb::overload_cast<double>(&CMMCore::setExposure), "exp"_a RGIL)
         .def("setExposure",
@@ -1251,10 +1352,10 @@ MMCore will send notifications on internal events using this interface
         .def("snapImage", &CMMCore::snapImage RGIL)
         .def(
             "getImage",
-            [](CMMCore &self) -> np_array {
+            [](PyCMMCore &self) -> np_array {
                 return create_image_array(self, self.getImage()); } RGIL)
         .def("getImage",
-             [](CMMCore &self, unsigned channel) -> np_array {
+             [](PyCMMCore &self, unsigned channel) -> np_array {
                 return create_image_array(self, self.getImage(channel));
              }, "numChannel"_a RGIL)
         .def("getImageWidth", &CMMCore::getImageWidth RGIL)
@@ -1302,11 +1403,11 @@ MMCore will send notifications on internal events using this interface
              nb::overload_cast<const char *>(&CMMCore::isSequenceRunning),
              "cameraLabel"_a RGIL)
         .def("getLastImage",
-             [](CMMCore &self) -> np_array {
+             [](PyCMMCore &self) -> np_array {
                 return create_image_array(self, self.getLastImage());
              } RGIL)
         .def("popNextImage",
-             [](CMMCore &self) -> np_array {
+             [](PyCMMCore &self) -> np_array {
                 // Use the MD fast-path: CircularBuffer stores Width/Height/PixelType
                 // tags, so we can build the np_array without querying the camera
                 // (which would cross the Python bridge for PyBridgeCamera devices).
@@ -1340,7 +1441,7 @@ MMCore will send notifications on internal events using this interface
         // not present in the original C++ API
         .def(
             "getLastImageMD",
-            [](CMMCore &self) -> std::tuple<np_array, Metadata> {
+            [](PyCMMCore &self) -> std::tuple<np_array, Metadata> {
                 Metadata md;
                 auto img = self.getLastImageMD(md);
                 return {create_metadata_array(self, img, md), md};
@@ -1348,7 +1449,7 @@ MMCore will send notifications on internal events using this interface
             "Get the last image in the circular buffer, return as tuple of image and metadata" RGIL)
         .def(
             "getLastImageMD",
-            [](CMMCore &self, Metadata &md) -> np_array {
+            [](PyCMMCore &self, Metadata &md) -> np_array {
                 auto img = self.getLastImageMD(md);
                 return create_metadata_array(self, img, md);
             },
@@ -1356,7 +1457,7 @@ MMCore will send notifications on internal events using this interface
             "Get the last image in the circular buffer, store metadata in the provided object" RGIL)
         .def(
             "getLastImageMD",
-            [](CMMCore &self,
+            [](PyCMMCore &self,
                unsigned channel,
                unsigned slice) -> std::tuple<np_array, Metadata> {
                 Metadata md;
@@ -1369,7 +1470,7 @@ MMCore will send notifications on internal events using this interface
             "as tuple of image and metadata" RGIL)
         .def(
             "getLastImageMD",
-            [](CMMCore &self, unsigned channel, unsigned slice, Metadata &md) -> np_array {
+            [](PyCMMCore &self, unsigned channel, unsigned slice, Metadata &md) -> np_array {
                 auto img = self.getLastImageMD(channel, slice, md);
                 return create_metadata_array(self, img, md);
             },
@@ -1381,7 +1482,7 @@ MMCore will send notifications on internal events using this interface
 
         .def(
             "popNextImageMD",
-            [](CMMCore &self) -> std::tuple<np_array, Metadata> {
+            [](PyCMMCore &self) -> std::tuple<np_array, Metadata> {
                 Metadata md;
                 auto img = self.popNextImageMD(md);
                 return {create_metadata_array(self, img, md), md};
@@ -1389,7 +1490,7 @@ MMCore will send notifications on internal events using this interface
             "Get the last image in the circular buffer, return as tuple of image and metadata" RGIL)
         .def(
             "popNextImageMD",
-            [](CMMCore &self, Metadata &md) -> np_array {
+            [](PyCMMCore &self, Metadata &md) -> np_array {
                 auto img = self.popNextImageMD(md);
                 return create_metadata_array(self, img, md);
             },
@@ -1397,7 +1498,7 @@ MMCore will send notifications on internal events using this interface
             "Get the last image in the circular buffer, store metadata in the provided object" RGIL)
         .def(
             "popNextImageMD",
-            [](CMMCore &self,
+            [](PyCMMCore &self,
                unsigned channel,
                unsigned slice) -> std::tuple<np_array, Metadata> {
                 Metadata md;
@@ -1410,7 +1511,7 @@ MMCore will send notifications on internal events using this interface
             "as tuple of image and metadata" RGIL)
         .def(
             "popNextImageMD",
-            [](CMMCore &self, unsigned channel, unsigned slice, Metadata &md) -> np_array {
+            [](PyCMMCore &self, unsigned channel, unsigned slice, Metadata &md) -> np_array {
                 auto img = self.popNextImageMD(channel, slice, md);
                 return create_metadata_array(self, img, md);
             },
@@ -1422,7 +1523,7 @@ MMCore will send notifications on internal events using this interface
 
         .def(
             "getNBeforeLastImageMD",
-            [](CMMCore &self, unsigned long n) -> std::tuple<np_array, Metadata> {
+            [](PyCMMCore &self, unsigned long n) -> std::tuple<np_array, Metadata> {
                 Metadata md;
                 auto img = self.getNBeforeLastImageMD(n, md);
                 return {create_metadata_array(self, img, md), md};
@@ -1433,7 +1534,7 @@ MMCore will send notifications on internal events using this interface
             "of image and metadata" RGIL)
         .def(
             "getNBeforeLastImageMD",
-            [](CMMCore &self, unsigned long n, Metadata &md) -> np_array {
+            [](PyCMMCore &self, unsigned long n, Metadata &md) -> np_array {
                 auto img = self.getNBeforeLastImageMD(n, md);
                 return create_metadata_array(self, img, md);
             },
@@ -1567,14 +1668,14 @@ MMCore will send notifications on internal events using this interface
 
         .def(
             "getXYPosition",
-            [](CMMCore &self, const char *xyStageLabel) -> std::tuple<double, double> {
+            [](PyCMMCore &self, const char *xyStageLabel) -> std::tuple<double, double> {
                 double x, y;
                 self.getXYPosition(xyStageLabel, x, y);
                 return {x, y};
             },
             "xyStageLabel"_a RGIL)
         .def("getXYPosition",
-             [](CMMCore &self) -> std::tuple<double, double> {
+             [](PyCMMCore &self) -> std::tuple<double, double> {
                 double x, y;
                 self.getXYPosition(x, y);
                 return {x, y};
@@ -1644,7 +1745,7 @@ MMCore will send notifications on internal events using this interface
         .def("getSerialPortAnswer", &CMMCore::getSerialPortAnswer, "portLabel"_a, "term"_a RGIL)
         .def("writeToSerialPort", &CMMCore::writeToSerialPort, "portLabel"_a, "data"_a RGIL)
         .def("readFromSerialPort",
-            [](CMMCore &self, const char *portLabel) -> nb::bytes {
+            [](PyCMMCore &self, const char *portLabel) -> nb::bytes {
                 auto vec = self.readFromSerialPort(portLabel);
                 return nb::bytes(vec.data(), vec.size());
             },
@@ -1655,7 +1756,7 @@ MMCore will send notifications on internal events using this interface
         // int*
         .def(
             "setSLMImage",
-            [](CMMCore &self,
+            [](PyCMMCore &self,
                const char *slmLabel,
                const nb::ndarray<uint8_t, nb::c_contig> &pixels) -> void {
                 long expectedWidth = self.getSLMWidth(slmLabel);
@@ -1692,7 +1793,7 @@ MMCore will send notifications on internal events using this interface
         .def("stopSLMSequence", &CMMCore::stopSLMSequence, "slmLabel"_a RGIL)
         .def(
             "loadSLMSequence",
-            [](CMMCore &self,
+            [](PyCMMCore &self,
                const char *slmLabel,
                std::vector<nb::ndarray<uint8_t, nb::c_contig>> &imageSequence) -> void {
                 long expectedWidth = self.getSLMWidth(slmLabel);
@@ -1721,7 +1822,7 @@ MMCore will send notifications on internal events using this interface
              "pulseTime_us"_a RGIL)
         .def("setGalvoPosition", &CMMCore::setGalvoPosition, "galvoLabel"_a, "x"_a, "y"_a RGIL)
         .def("getGalvoPosition",
-             [](CMMCore &self, const char *galvoLabel) -> std::tuple<double, double> {
+             [](PyCMMCore &self, const char *galvoLabel) -> std::tuple<double, double> {
                 double x, y;
                 self.getGalvoPosition(galvoLabel, x, y);
                 return std::make_tuple(x, y);

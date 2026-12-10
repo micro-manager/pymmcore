@@ -1,4 +1,4 @@
-import pymmcore_nano as pmn
+import pymmcore as pmn
 
 Z_STAGE = "Z"
 XY_STAGE = "XY"

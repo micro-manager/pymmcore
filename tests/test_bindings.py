@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,7 +18,7 @@ MMCORE_CONFIG_H = MMCORE_SRC / "Configuration.h"
 MMDEVICE_CALLBACK_H = MMCORE_SRC / "MMEventCallback.h"
 MMDEVICE_CONSTANTS_H = MMDEVICE_SRC / "MMDeviceConstants.h"
 
-BINDINGS = ROOT / "src/_pymmcore_nano.cc"
+BINDINGS = ROOT / "src/_pymmcore.cc"
 IGNORE_MEMBERS = {"noop"}
 
 # Regex patterns for parsing bindings
@@ -29,31 +30,42 @@ BIND_ENUM_VALUE_RE = re.compile(r'BIND_ENUM_VALUE\s*\([^,]+,\s*"([^"]+)"')
 DEFINE_RE = re.compile(r"^\s*#define\s+([A-Z_][A-Z0-9_]*)\s+", re.MULTILINE)
 ENUM_RE = re.compile(r"nb::enum_<[^>]+>\s*\([^)]+\)")
 
-# Constants to ignore (internal/deprecated)
-IGNORE_CONSTANTS = {
-    "MM_DEPRECATED",
-    "g_Keyword_Meatdata_Exposure",  # This is the deprecated typo version
-}
+# Constants to ignore (internal)
+IGNORE_CONSTANTS = {"MM_DEPRECATED"}
 
 
-def walk_preorder(node: Cursor) -> Iterator[Cursor]:
-    """Depth-first walk over the AST."""
+def _located_in(node: Cursor, file: Path) -> bool:
+    """Return True if *node* is declared in *file*."""
+    loc = node.location.file
+    return loc is not None and os.path.abspath(loc.name) == os.path.abspath(file)
+
+
+def walk_preorder(node: Cursor, *, within: Path | None = None) -> Iterator[Cursor]:
+    """Depth-first walk over the AST.
+
+    If *within* is given, only descend into cursors declared in that file.  This
+    keeps the walk out of system headers, which we don't care about and which may
+    contain cursor kinds unknown to the installed python libclang bindings.
+    """
     yield node
     for child in node.get_children():
-        yield from walk_preorder(child)
+        if within is None or _located_in(child, within):
+            yield from walk_preorder(child, within=within)
 
 
-def find_class_def(root: Cursor, name: str) -> Cursor | None:
+def find_class_def(
+    root: Cursor, name: str, *, within: Path | None = None
+) -> Cursor | None:
     """Return the full class definition cursor for *name* in the AST rooted at *root*.
 
-    Walks the tree depth-first and returns the first ``CursorKind.CLASS_DECL`` or
-    ``CursorKind.STRUCT_DECL`` that both matches *name* and is a definition
-    (not a forward declaration).
+    Walks the tree depth-first (restricted to *within*, if given) and returns the
+    first ``CursorKind.CLASS_DECL`` or ``CursorKind.STRUCT_DECL`` that both
+    matches *name* and is a definition (not a forward declaration).
     """
     return next(
         (
             cur
-            for cur in walk_preorder(root)
+            for cur in walk_preorder(root, within=within)
             if cur.kind in (CursorKind.CLASS_DECL, CursorKind.STRUCT_DECL)  # pyright: ignore
             and cur.spelling == name
             and cur.is_definition()
@@ -83,7 +95,7 @@ def public_members(
     args: list[str] = ["-x", "c++", "-std=c++17", *(extra_args or [])]
     tu = index.parse(str(header), args=args)
 
-    cls = find_class_def(tu.cursor, class_name)
+    cls = find_class_def(tu.cursor, class_name, within=Path(header))
     if cls is None:
         raise RuntimeError(f"Definition of '{class_name}' not found in {header!s}")
 
@@ -166,7 +178,7 @@ def extract_header_constants(header: str | Path) -> dict[str, set[str]]:
             defines.add(name)
 
     # Walk the AST to find enums and const variables
-    for node in walk_preorder(tu.cursor):
+    for node in walk_preorder(tu.cursor, within=Path(header)):
         if node.kind.name == "ENUM_DECL":
             # Get all enum constants
             for child in node.get_children():
@@ -295,32 +307,20 @@ def _find_class_end(code: str, class_start: int) -> int:
     raise RuntimeError("Could not find end of class definition")
 
 
-def extract_trampoline_methods(
-    src: Path, trampoline_class_name: str
-) -> tuple[set[str], int]:
-    """Extract trampoline class information from the nanobind source file.
-
-    Returns a tuple with:
-    - 'override_methods': set of method names with NB_OVERRIDE calls
-    - 'trampoline_count': the number specified in NB_TRAMPOLINE
-    """
+def extract_trampoline_methods(src: Path, trampoline_class_name: str) -> set[str]:
+    """Return the method names with NB_OVERRIDE calls in a trampoline class."""
     text = src.read_text()
 
     # Find the trampoline class definition
     trampoline_pattern = rf"class\s+{re.escape(trampoline_class_name)}\s*:"
     match = re.search(trampoline_pattern, text)
     if not match:
-        return set(), 0
+        return set()
 
     # Find the end of the class definition
     class_start = match.start()
     class_end = _find_class_end(text, class_start)
     class_block = text[class_start:class_end]
-
-    # Extract NB_TRAMPOLINE count
-    trampoline_pattern = r"NB_TRAMPOLINE\([^,]+,\s*(\d+)\)"
-    trampoline_match = re.search(trampoline_pattern, class_block)
-    trampoline_count = int(trampoline_match.group(1)) if trampoline_match else 0
 
     # Extract methods with NB_OVERRIDE
     override_pattern = r"NB_OVERRIDE\(\s*([^,\)]+)"
@@ -328,7 +328,7 @@ def extract_trampoline_methods(
         match.group(1).strip() for match in re.finditer(override_pattern, class_block)
     }
 
-    return override_methods, trampoline_count
+    return override_methods
 
 
 def extract_virtual_methods(
@@ -339,7 +339,7 @@ def extract_virtual_methods(
     args: list[str] = ["-x", "c++", "-std=c++17", *(extra_args or [])]
     tu = index.parse(str(header), args=args)
 
-    cls = find_class_def(tu.cursor, class_name)
+    cls = find_class_def(tu.cursor, class_name, within=Path(header))
     if cls is None:
         raise RuntimeError(f"Definition of '{class_name}' not found in {header!s}")
 
@@ -368,7 +368,7 @@ def test_cmmcore_members():
         ],
     )
     assert members, "No public members found in CMMCore"
-    binding_members = extract_class_members(BINDINGS, "CMMCore")
+    binding_members = extract_class_members(BINDINGS, "PyCMMCore")
     assert binding_members, "No .def calls found in bindings"
 
     if missing := (set(members) - set(binding_members)):
@@ -402,25 +402,13 @@ def test_mmevent_callback_members():
         extra_args=["-Isrc/mmCoreAndDevices", "-DSWIGPYTHON"],
     )
 
-    override_methods, trampoline_count = extract_trampoline_methods(
-        BINDINGS, "PyMMEventCallback"
-    )
-
-    # Ensure we have the right types
-    assert isinstance(override_methods, set), "override_methods should be a set"
-    assert isinstance(trampoline_count, int), "trampoline_count should be an int"
+    override_methods = extract_trampoline_methods(BINDINGS, "PyMMEventCallback")
 
     # Check that all virtual methods have corresponding override methods
     if missing_overrides := (virtual_methods - override_methods):
         assert not missing_overrides, (
             f"Missing trampoline override methods: {', '.join(missing_overrides)}"
         )
-
-    # Check that the trampoline count matches the number of virtual methods
-    assert trampoline_count == len(virtual_methods), (
-        f"NB_TRAMPOLINE count ({trampoline_count}) doesn't match "
-        f"virtual method count ({len(virtual_methods)})"
-    )
 
 
 def test_configuration_members():

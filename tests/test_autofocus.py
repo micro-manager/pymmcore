@@ -1,6 +1,6 @@
 """Tests focused on AutoFocus Device functionality to increase MMCore.cpp coverage."""
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 
 AF_DEVICE = "Autofocus"
 STAGE_DEVICE = "Z"

@@ -1,17 +1,17 @@
 [build-system]
 requires = [
     'meson-python',
-    'nanobind',          # for stubgen
+    'nanobind==3.1.0',   # for stubgen; keep in sync with subprojects/nanobind.wrap
     'typing_extensions', # for stubgen (should be declared by nanobind)
     'ruff',              # for stubgen
 ]
 build-backend = 'mesonpy'
 
 [project]
-requires-python = ">=3.9"
-name = "pymmcore-nano"
+requires-python = ">=3.11"
+name = "pymmcore"
 dynamic = ['version']
-description = "Alternative python bindings for MMCore, Micro-Manager's device control layer"
+description = "Python bindings for MMCore, Micro-Manager's device control layer"
 readme = "README.md"
 license = { text = "LGPL-2.1-only" }
 authors = [
@@ -20,32 +20,42 @@ authors = [
     { name = "Talley Lambert", email = "talley.lambert@gmail.com" },
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
-    "License :: OSI Approved :: BSD License",
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: GNU Lesser General Public License v2 (LGPLv2)",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Scientific/Engineering",
+    "Topic :: System :: Hardware :: Hardware Drivers",
     "Typing :: Typed",
 ]
 dependencies = ["numpy>=1.25"]
+
+[project.urls]
+homepage = "https://micro-manager.org"
+repository = "https://github.com/micro-manager/pymmcore"
 
 [project.optional-dependencies]
 test-devices = ["mm-test-adapters~=75.0"]
 
 [dependency-groups]
-build = ["meson-python", "nanobind", "ninja", "ruff", "typing_extensions"]
+build = ["meson-python", "nanobind==3.1.0", "ninja", "ruff", "typing_extensions"]
 test = [
     "pytest",
     "pytest-cov",
     "pytest-rerunfailures",
     "gcovr",
     "libclang>=18.1.1",
-    "pymmcore-nano[test-devices]",
+    "pymmcore[test-devices]",
 ]
 dev = [
     { include-group = "test" },
@@ -77,7 +87,7 @@ show_missing = true
 
 [tool.coverage.run]
 omit = ['subprojects/']
-source = ["pymmcore_nano"]
+source = ["pymmcore"]
 
 [tool.cibuildwheel]
 build-verbosity = 1
@@ -86,7 +96,7 @@ build-verbosity = 1
 # is specific to glibc and not available in musl-libc
 # Free-threaded (*t) builds are skipped for now: cp315t fails to import.
 skip = ["*-manylinux_i686", "*-musllinux*", "*-win32", "*t-*"]
-build = ["cp39-*", "cp310-*", "cp311-*", "cp312-*", "cp313-*", "cp314-*", "cp315-*"]
+build = ["cp311-*", "cp312-*", "cp313-*", "cp314-*", "cp315-*"]
 test-requires = ["check-wheel-contents"]
 test-groups = ["test"]
 test-command = [
@@ -103,18 +113,16 @@ environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
 # Let meson find MSVC itself, rather than relying on PATH from ilammy/msvc-dev-cmd.
 # Workaround for https://github.com/pypa/cibuildwheel/issues/2663
 config-settings = { "setup-args" = "--vsenv" }
-# cibuildwheel v4 runs delvewheel by default, which would bundle msvcp140.dll.
-repair-wheel-command = ""
 
 
 # https://docs.astral.sh/ruff/rules/
 [tool.ruff]
 line-length = 88
-target-version = "py39"
+target-version = "py311"
 fix = true
 unsafe-fixes = true
 src = ["tests"]
-exclude = ["src/pymmcore_nano/_pymmcore_nano.pyi"]
+exclude = ["src/pymmcore/_pymmcore.pyi"]
 
 [tool.ruff.lint]
 pydocstyle = { convention = "numpy" }
@@ -144,6 +152,8 @@ ignore = [
 "docs/*.py" = ["A", "D"]
 
 [tool.check-wheel-contents]
-toplevel = "pymmcore_nano"
-package = "src/pymmcore_nano"
-ignore = ["W102", "W002"]
+# windows wheels also carry pymmcore.libs/ (msvcp140.dll, added by delvewheel);
+# W010 = that dir has no python modules, W201 = it is absent from other platforms' wheels
+toplevel = ["pymmcore", "pymmcore.libs"]
+package = "src/pymmcore"
+ignore = ["W102", "W002", "W010", "W201"]

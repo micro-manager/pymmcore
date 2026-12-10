@@ -1,4 +1,4 @@
-import pymmcore_nano as pmn
+import pymmcore as pmn
 
 
 def test_shutter_basic_operations(demo_core: pmn.CMMCore) -> None:
