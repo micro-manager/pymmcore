@@ -271,6 +271,94 @@ class PyCMMCore : public CMMCore {
     }
 };
 
+///////////////// nb::class_ with positional-only methods ////////////
+
+// The signature of `fn` (rendered with its argument names) as a positional-only
+// "def name(..., /) -> ..." string, for nb::sig.
+static std::string posonly_sig(nb::handle fn) {
+    nb::tuple overload = nb::borrow<nb::tuple>(fn.attr("__nb_signature__")[0]);
+    std::string sig = nb::cast<std::string>(overload[0]);
+    nb::handle defaults = overload[2];
+
+    // __nb_signature__ writes default values as \0, \1, ... (or \=0 for args
+    // with a custom .sig()), and returns the values separately
+    std::string out;
+    for (size_t i = 0; i < sig.size(); ++i) {
+        if (sig[i] != '\\' || defaults.is_none()) {
+            out += sig[i];
+            continue;
+        }
+        bool custom = sig[i + 1] == '=';
+        size_t j = i + 1 + custom, n = 0;
+        while (j < sig.size() && isdigit((unsigned char)sig[j]))
+            n = n * 10 + (sig[j++] - '0');
+        nb::handle value = defaults[n];
+        out += nb::cast<std::string>(custom ? nb::str(value) : nb::repr(value));
+        i = j - 1;
+    }
+
+    // insert "/" at the end of the parameter list, if there are any besides self
+    size_t open = out.find('(', out.rfind("def ")), depth = 0;
+    char quote = 0;
+    for (size_t i = open; i < out.size(); ++i) {
+        char c = out[i];
+        if (quote)
+            quote = (c == quote) ? 0 : quote;
+        else if (c == '\'' || c == '"')
+            quote = c;
+        else if (c == '(' || c == '[' || c == '{')
+            depth++;
+        else if ((c == ')' || c == ']' || c == '}') && --depth == 0) {
+            std::string params = out.substr(open + 1, i - open - 1);
+            if (!params.empty() && params != "self")
+                out.insert(i, ", /");
+            break;
+        }
+    }
+    return out;
+}
+
+// Drop-in for nb::class_ whose methods only take positional arguments, like the
+// SWIG bindings.  nanobind makes unnamed args positional-only, but then shows them
+// as `arg0, arg1, ...`, so each method's signature is first rendered with its
+// `_a` names, and passed (with a "/") as nb::sig alongside the unnamed args.
+template <typename T> struct posonly_class : nb::class_<T> {
+    using nb::class_<T>::class_;
+
+    template <typename F, typename... Extra>
+    posonly_class &def(const char *name, F &&f, const Extra &...extra) {
+        std::string sig =
+            posonly_sig(nb::cpp_function<T>(f, nb::name(name), nb::is_method(), extra...));
+        nb::class_<T>::def(name, std::forward<F>(f), unnamed(extra)..., nb::sig(sig.c_str()));
+        return *this;
+    }
+    template <typename F, typename... Extra>
+    posonly_class &def_static(const char *name, F &&f, const Extra &...extra) {
+        std::string sig = posonly_sig(nb::cpp_function(f, nb::name(name), extra...));
+        nb::class_<T>::def_static(name, std::forward<F>(f), unnamed(extra)...,
+                                  nb::sig(sig.c_str()));
+        return *this;
+    }
+    // e.g. def(nb::init<>()), only overridden to keep returning posonly_class
+    template <typename V, typename... Extra>
+    posonly_class &def(nb::def_visitor<V> &&v, const Extra &...extra) {
+        nb::class_<T>::def(std::move(v), extra...);
+        return *this;
+    }
+
+  private:
+    // an nb::arg without its name; any other annotation as is
+    template <typename E> static decltype(auto) unnamed(const E &e) {
+        if constexpr (nb::detail::arg_traits<E>::is_arg) {
+            E copy = e;
+            copy.name_ = nullptr;
+            return copy;
+        } else {
+            return (e);
+        }
+    }
+};
+
 ///////////////// Trampoline class for MMEventCallback ///////////////////
 
 // Allow Python to override virtual functions in MMEventCallback
@@ -878,7 +966,7 @@ Use by passing an instance to [`CMMCore.registerCallback`][pymmcore.CMMCore.regi
 
     //////////////////// MMCore ////////////////////
 
-    nb::class_<PyCMMCore>(m, "CMMCore", R"doc(
+    posonly_class<PyCMMCore>(m, "CMMCore", R"doc(
 The main MMCore object.
 
 
