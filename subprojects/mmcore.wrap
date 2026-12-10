@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/micro-manager/mmcore.git
-revision = 46688addf6a425370320601d0bd09a388a68a14f
+revision = 6d5d4e93cab6ff370246c054cb36673e6b5d7ba6
 depth = 1
 
 [provide]

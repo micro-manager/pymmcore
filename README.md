@@ -7,7 +7,7 @@ Using pymmcore, you can control and acquire images from all of the microscope
 devices supported by Micro-Manager, but without the GUI application or a Java
 runtime.
 
-Since version 12.5.1.75.1, pymmcore is built with
+Since version 12.6.0.75.1, pymmcore is built with
 [nanobind](https://nanobind.readthedocs.io/) instead of SWIG (these bindings
 were previously developed as
 [pymmcore-nano](https://github.com/pymmcore-plus/pymmcore-nano)). They are
@@ -136,9 +136,8 @@ configuration but pymmcore cannot, even when using the above methods.
 
 ## Differences from the SWIG bindings
 
-pymmcore 12.5.1.75.1 and later are built with nanobind; earlier versions (up to
-12.5.1.75.0) were built with SWIG. The API is the same, apart from these
-intentional differences:
+pymmcore 12.6.0.75.1 and later are built with nanobind; earlier versions were
+built with SWIG. The API is the same, apart from these intentional differences:
 
 - Images from RGB cameras (`getImage()`, `getLastImage()`, `popNextImage()`,
   etc.) are returned as `(height, width, 3)` arrays in RGB order, with dtype
@@ -172,7 +171,7 @@ To check which bindings you have at runtime:
 ```python
 import pymmcore
 
-getattr(pymmcore, "BINDING", "swig")  # "nanobind" for 12.5.1.75.1 and later
+getattr(pymmcore, "BINDING", "swig")  # "nanobind" for 12.6.0.75.1 and later
 ```
 
 The last SWIG-based source is on the
@@ -237,7 +236,7 @@ The version is assembled by
 version and device interface version come from the pinned MMCore and MMDevice
 sources (see below), and the final part comes from `PYMMCORE_BUILD` in
 [`src/_pymmcore.cc`](./src/_pymmcore.cc). For example, `PYMMCORE_BUILD = "1"`
-with MMCore 12.5.1 and device interface 75 gives `12.5.1.75.1`. Between
+with MMCore 12.6.0 and device interface 75 gives `12.6.0.75.1`. Between
 releases, `PYMMCORE_BUILD` carries a `.dev0` suffix (e.g. `"2.dev0"`).
 
 `uv run scripts/extract_version.py --update` writes the assembled version into
@@ -256,8 +255,8 @@ git switch main
 # in src/_pymmcore.cc, set PYMMCORE_BUILD to the release value
 # (remove .dev0, e.g. "1", or "1rc1" for a release candidate)
 uv run scripts/extract_version.py --update
-git commit -a -m "Version 12.5.1.75.1"
-git tag -a v12.5.1.75.1 -m Release
+git commit -a -m "Version 12.6.0.75.1"
+git tag -a v12.6.0.75.1 -m Release
 
 # set PYMMCORE_BUILD to the next dev value, e.g. "2.dev0"
 uv run scripts/extract_version.py --update
