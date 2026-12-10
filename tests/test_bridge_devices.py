@@ -1021,7 +1021,7 @@ def test_load_py_state() -> None:
     assert core.getNumberOfStates("Wheel") == 4
 
     # Labels set during initialize should be accessible
-    assert core.getStateLabels("Wheel") == ["DAPI", "FITC", "TRITC", "Cy5"]
+    assert core.getStateLabels("Wheel") == ("DAPI", "FITC", "TRITC", "Cy5")
 
 
 def _load_wheel(core: CMMCore) -> MinimalState:
@@ -1062,7 +1062,7 @@ def test_py_state_define_state_label() -> None:
     _load_wheel(core)
 
     core.defineStateLabel("Wheel", 1, "GFP")
-    assert core.getStateLabels("Wheel") == ["DAPI", "GFP", "TRITC", "Cy5"]
+    assert core.getStateLabels("Wheel") == ("DAPI", "GFP", "TRITC", "Cy5")
     assert "GFP" in core.getAllowedPropertyValues("Wheel", "Label")
     assert "FITC" not in core.getAllowedPropertyValues("Wheel", "Label")
 

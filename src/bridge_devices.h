@@ -7,7 +7,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
-#include <nanobind/stl/vector.h>
+#include "vector_as_tuple.h"  // instead of <nanobind/stl/vector.h>
 
 #include "DeviceBase.h"
 #include "Error.h"

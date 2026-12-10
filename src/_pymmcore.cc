@@ -1892,7 +1892,7 @@ MMCore will send notifications on internal events using this interface
 
         // Python Bridge Devices
         .def("loadPyDevice",
-            [](CMMCore& self, const char* label, nb::object py_device,
+            [](PyCMMCore &self, const char* label, nb::object py_device,
                MM::DeviceType type) {
                 // Convenience: create a single-device adapter and load it.
                 // Counter ensures unique adapter names across load/unload
@@ -1911,7 +1911,7 @@ MMCore will send notifications on internal events using this interface
             "label"_a, "py_device"_a, "type"_a)
 
         .def("loadPyDeviceAdapter",
-            [](CMMCore& self, const char* adapterName,
+            [](PyCMMCore &self, const char* adapterName,
                PyBridgeAdapter* adapter) {
                 // Move the adapter contents into a new owned instance.
                 // The Python-side DeviceAdapter is left in a "loaded"
