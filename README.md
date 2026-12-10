@@ -167,6 +167,10 @@ intentional differences:
 - Callbacks passed to `registerCallback()` are kept alive by the `CMMCore`
   instance, so you no longer need to hold your own reference to them.
 
+Like the SWIG bindings, `CMMCore` methods only take positional arguments
+(pymmcore-nano also accepted keyword arguments), although the type stubs and
+`help()` show the argument names.
+
 To check which bindings you have at runtime:
 
 ```python

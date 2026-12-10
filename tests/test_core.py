@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import enum
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -164,7 +165,7 @@ def test_core_logging(stderr_to_file: Callable, tmp_path: Path) -> None:
 
         # secondary log file
         logfile2 = tmp_path / "test2.log"
-        handle = mmc.startSecondaryLogFile(logfile2, enableDebug=True)
+        handle = mmc.startSecondaryLogFile(logfile2, True)  # enableDebug
         assert isinstance(handle, int)
         assert not logfile2.read_text()
         msg = "test secondary file logging"
@@ -226,16 +227,35 @@ def test_per_device_timeout(demo_core: pmn.CMMCore) -> None:
         demo_core.setDeviceTimeoutMs("Bogus", 1000)
 
 
-def test_sequence_acquisition_unused_kwarg(demo_core: pmn.CMMCore) -> None:
-    # Upstream renamed the always-ignored `intervalMs` parameter to `unused`;
-    # confirm the new keyword name is accepted by all three overloads.
-    demo_core.startSequenceAcquisition(2, unused=0, stopOnOverflow=False)
+def test_sequence_acquisition_overloads(demo_core: pmn.CMMCore) -> None:
+    demo_core.startSequenceAcquisition(2, 0, False)
     _wait_until(lambda: not demo_core.isSequenceRunning())
-    demo_core.startSequenceAcquisition("Camera", 2, unused=0, stopOnOverflow=False)
+    demo_core.startSequenceAcquisition("Camera", 2, 0, False)
     _wait_until(lambda: not demo_core.isSequenceRunning())
-    demo_core.startContinuousSequenceAcquisition(unused=0)
+    demo_core.startContinuousSequenceAcquisition(0)
     _wait_until(lambda: demo_core.isSequenceRunning())
     demo_core.stopSequenceAcquisition()
+
+
+def test_positional_only(tmp_path: Path) -> None:
+    # like the SWIG bindings, CMMCore methods don't take keyword arguments
+    core = pmn.CMMCore()
+    assert core.getProperty("Core", "Camera") == ""
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        core.getProperty(label="Core", propName="Camera")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        core.setPrimaryLogFile(tmp_path / "log.txt", truncate=True)
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        core.registerCallback(cb=None)
+
+    # ... but their signatures keep the argument names (and defaults)
+    sig = pmn.CMMCore.setPrimaryLogFile.__nb_signature__[0][0]
+    assert "(self, filename: object, truncate: bool = False, /) -> None" in sig
+    for name in dir(pmn.CMMCore):
+        for sig, *_ in getattr(getattr(pmn.CMMCore, name), "__nb_signature__", ()):
+            params = sig[sig.index("(") + 1 : sig.rindex(") ->")]
+            assert params in ("", "self") or params.endswith(", /"), sig
+            assert not re.search(r"\barg\d*:", params), sig
 
 
 def test_camera_snap(demo_core: pmn.CMMCore) -> None:

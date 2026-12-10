@@ -1,3 +1,5 @@
+#include <cmath>
+
 #include <nanobind/make_iterator.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -268,6 +270,119 @@ class PyCMMCore : public CMMCore {
     ~PyCMMCore() {
         nb::gil_scoped_release release;
         registerCallback(nullptr);
+    }
+};
+
+///////////////// nb::class_ with positional-only methods ////////////
+
+// The signature of `fn` (rendered with its argument names) as a positional-only
+// "def name(..., /) -> ..." string, for nb::sig.  Anything it can't render
+// faithfully throws, so new bindings or nanobind versions fail at import rather
+// than silently producing a wrong signature or stub.
+static std::string posonly_sig(nb::handle fn) {
+    // (signature, docstring, defaults) of fn's only overload; see nanobind's stubgen.py
+    nb::tuple overload = nb::cast<nb::tuple>(fn.attr("__nb_signature__")[0]);
+    std::string sig = nb::cast<std::string>(overload[0]);
+    nb::handle defaults = overload[2];
+    auto fail = [&](const char *why) {
+        throw std::runtime_error(std::string("posonly_class: ") + why + " in " + sig);
+    };
+
+    // insert "/" at the end of the parameter list, if there are any besides self
+    // (after the last "def ", since an nb::sig may start with decorators)
+    size_t open = sig.find('(', sig.rfind("def ")), depth = 0;
+    bool closed = false;
+    for (size_t i = open; i < sig.size() && !closed; ++i) {
+        char c = sig[i];
+        if (c == '\'' || c == '"')
+            fail("quoted C++ type (bind it before this class)");
+        if (c == '*' && depth == 1)
+            fail("nb::kw_only(), nb::args and nb::kwargs are not supported");
+        if (c == '(' || c == '[' || c == '{')
+            depth++;
+        else if ((c == ')' || c == ']' || c == '}') && --depth == 0) {
+            std::string params = sig.substr(open + 1, i - open - 1);
+            if (!params.empty() && params.back() == '/')
+                fail("already positional-only (missing \"name\"_a?)");
+            if (!params.empty() && params != "self")
+                sig.insert(i, ", /");
+            closed = true;
+        }
+    }
+    if (!closed)
+        fail("unexpected signature format");
+    if (defaults.is_none())
+        return sig;
+
+    // __nb_signature__ writes default values as \0, \1, ... (or \=0 for args
+    // with a custom .sig()), and returns the values separately
+    std::string out;
+    for (size_t i = 0; i < sig.size(); ++i) {
+        if (sig[i] != '\\') {
+            out += sig[i];
+            continue;
+        }
+        bool custom = sig[i + 1] == '=';
+        size_t j = i + 1 + custom, n = 0;
+        if (!isdigit((unsigned char)sig[j]))
+            fail("unexpected signature format");
+        while (isdigit((unsigned char)sig[j]))
+            n = n * 10 + (sig[j++] - '0');
+        // repr() of anything but these (e.g. an enum) isn't valid in a stub
+        PyObject *v = defaults[n].ptr();
+        if (!custom && !(v == Py_None || PyBool_Check(v) || PyLong_CheckExact(v) ||
+                         PyUnicode_CheckExact(v) ||
+                         (PyFloat_CheckExact(v) && std::isfinite(PyFloat_AsDouble(v)))))
+            fail("default isn't None/bool/int/float/str (give the nb::arg a .sig())");
+        out += nb::cast<std::string>(custom ? nb::str(v) : nb::repr(v));
+        i = j - 1;
+    }
+    return out;
+}
+
+// Drop-in for nb::class_ whose methods only take positional arguments, like the
+// SWIG bindings.  nanobind makes unnamed args positional-only, but then shows them
+// as `arg0, arg1, ...`, so each method's signature is first rendered with its
+// `_a` names, and passed (with a "/") as nb::sig alongside the unnamed args.
+template <typename T> struct posonly_class : nb::class_<T> {
+    using nb::class_<T>::class_;
+
+    // The throwaway nb::cpp_function below must not get an nb::scope: with one,
+    // it would join (and replace) the method's overloads, keyword args and all.
+    template <typename F, typename... Extra>
+    posonly_class &def(const char *name, F &&f, const Extra &...extra) {
+        std::string sig =
+            posonly_sig(nb::cpp_function<T>(f, nb::name(name), nb::is_method(), extra...));
+        nb::class_<T>::def(name, std::forward<F>(f), unnamed(extra)..., nb::sig(sig.c_str()));
+        return *this;
+    }
+    template <typename F, typename... Extra>
+    posonly_class &def_static(const char *name, F &&f, const Extra &...extra) {
+        std::string sig = posonly_sig(nb::cpp_function(f, nb::name(name), extra...));
+        nb::class_<T>::def_static(name, std::forward<F>(f), unnamed(extra)...,
+                                  nb::sig(sig.c_str()));
+        return *this;
+    }
+    // e.g. def(nb::init<>()), only overridden to keep returning posonly_class
+    template <typename V, typename... Extra>
+    posonly_class &def(nb::def_visitor<V> &&v, const Extra &...extra) {
+        nb::class_<T>::def(std::move(v), extra...);
+        return *this;
+    }
+
+  private:
+    // an nb::arg without its name (arg_traits is how nanobind itself tells args
+    // from other annotations); any other annotation as is
+    template <typename E> static decltype(auto) unnamed(const E &e) {
+        static_assert(!std::is_same_v<E, nb::kw_only>,
+                      "posonly_class methods can't have nb::kw_only()");
+        if constexpr (nb::detail::arg_traits<E>::is_arg) {
+            E copy = e;
+            copy.name_ = nullptr;
+            return copy;
+        } else {
+            return (e);
+        }
     }
 };
 
@@ -878,7 +993,7 @@ Use by passing an instance to [`CMMCore.registerCallback`][pymmcore.CMMCore.regi
 
     //////////////////// MMCore ////////////////////
 
-    nb::class_<PyCMMCore>(m, "CMMCore", R"doc(
+    posonly_class<PyCMMCore>(m, "CMMCore", R"doc(
 The main MMCore object.
 
 
