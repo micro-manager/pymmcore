@@ -38,19 +38,22 @@ jobs:
           arch: x64
 
       - name: install
-        # install with coverage=true
-        run: just install true
+        # install with coverage=true on ubuntu only (C++ coverage is measured on linux)
+        run: just install ${{ matrix.platform == 'ubuntu-latest' }}
 
       - name: test
         run: uv run --no-sync pytest --color=yes -v --cov --cov-report=xml
 
       - name: cpp-coverage
-        run: uv run --no-sync gcovr --filter=src --xml coverage_cpp.xml --merge-mode-functions=merge-use-line-min
+        if: matrix.platform == 'ubuntu-latest'
+        run: >
+          uv run --no-sync gcovr --filter=src --merge-mode-functions=merge-use-line-min
+          --xml coverage_cpp.xml --markdown "$GITHUB_STEP_SUMMARY"
 
       - uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.xml,./coverage_cpp.xml
+          files: ${{ matrix.platform == 'ubuntu-latest' && './coverage.xml,./coverage_cpp.xml' || './coverage.xml' }}
 
   test-pymmcore-plus:
     name: test pymmcore-plus ${{ matrix.os }}
