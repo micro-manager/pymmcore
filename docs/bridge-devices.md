@@ -1,6 +1,6 @@
 # Python Bridge Devices
 
-This document explains how pymmcore-nano enables Python-implemented devices
+This document explains how pymmcore enables Python-implemented devices
 to be registered as real devices in CMMCore's device registry, so that all
 CMMCore features (auto-shutter, config groups, device enumeration, property
 system, etc.) work transparently.
@@ -43,7 +43,7 @@ The bridge uses MMCore's existing `MockDeviceAdapter` infrastructure
 ### `loadPyDeviceAdapter` — adapter with multiple device classes
 
 ```python
-from pymmcore_nano import CMMCore, DeviceAdapter, DeviceType
+from pymmcore import CMMCore, DeviceAdapter, DeviceType
 
 adapter = DeviceAdapter()
 adapter.add_device_class(
@@ -91,7 +91,7 @@ This creates a single-device adapter internally. The Python object is shared
 
 The C++ bridge expects Python device objects to implement specific methods.
 These are documented as `typing.Protocol` classes in
-`pymmcore_nano.protocols`:
+`pymmcore.protocols`:
 
 - `PyDevice` — base: `initialize(bridge)`, `shutdown()`, `busy()`
 - `PyCamera` — camera methods (snap, exposure, ROI, binning, etc.)
@@ -209,8 +209,8 @@ derived from it:
 | File | Purpose |
 |------|---------|
 | `src/bridge_devices.h` | All C++ bridge device classes + PropertyBridge + PyBridgeAdapter |
-| `src/_pymmcore_nano.cc` | nanobind bindings for `DeviceAdapter`, `PropertyBridge`, `loadPyDevice`, `loadPyDeviceAdapter` |
-| `src/pymmcore_nano/protocols.py` | Python `Protocol` classes documenting the bridge contract |
+| `src/_pymmcore.cc` | nanobind bindings for `DeviceAdapter`, `PropertyBridge`, `loadPyDevice`, `loadPyDeviceAdapter` |
+| `src/pymmcore/protocols.py` | Python `Protocol` classes documenting the bridge contract |
 | `tests/test_bridge_devices.py` | Tests for all device types, properties, and adapter loading |
 
 ## Supported Device Types

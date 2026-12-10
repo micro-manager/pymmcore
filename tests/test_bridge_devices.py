@@ -15,16 +15,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
-from pymmcore_nano import CMMCore, DeviceAdapter, DeviceType
+from pymmcore import CMMCore, DeviceAdapter, DeviceType
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any
 
-    from pymmcore_nano import DeviceCallbacks
-    from pymmcore_nano.protocols import CreatePropertyFn
+    from pymmcore import DeviceCallbacks
+    from pymmcore.protocols import CreatePropertyFn
 
 
 class MinimalDevice:
