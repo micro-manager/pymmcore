@@ -2,6 +2,7 @@
 url = https://github.com/micro-manager/mmcore.git
 revision = 46688addf6a425370320601d0bd09a388a68a14f
 depth = 1
+diff_files = mmcore/0002-mock-adapter-ownership-transfer.patch
 
 [provide]
 dependency_names = mmcore

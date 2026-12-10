@@ -88,6 +88,7 @@ custom_target(
 py.install_sources(
     files(
         'src/pymmcore/__init__.py',
+        'src/pymmcore/protocols.py',
         'src/pymmcore/py.typed',
     ),
     subdir: 'pymmcore',
