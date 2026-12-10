@@ -37,12 +37,8 @@ jobs:
         with:
           arch: x64
 
-      # C++ coverage is only measured on linux (gcc + gcov): MSVC isn't supported by
-      # gcovr, and Apple clang's gcov output adds hundreds of unreachable exception
-      # branches (gcovr's exclude-throw-branches only recognizes gcc's), which made the
-      # total swing by ~11% depending on whether a macOS job uploaded.  Python coverage
-      # is still collected on every OS.
       - name: install
+        # install with coverage=true on ubuntu only (C++ coverage is measured on linux)
         run: just install ${{ matrix.platform == 'ubuntu-latest' }}
 
       - name: test
@@ -50,8 +46,6 @@ jobs:
 
       - name: cpp-coverage
         if: matrix.platform == 'ubuntu-latest'
-        # also writes a table to the run's summary page (incl. MMCore.cpp, which
-        # gcovr.cfg adds, but codecov drops since it isn't in this repo)
         run: >
           uv run --no-sync gcovr --filter=src --merge-mode-functions=merge-use-line-min
           --xml coverage_cpp.xml --markdown "$GITHUB_STEP_SUMMARY"
