@@ -4,7 +4,7 @@ import ast
 import re
 from pathlib import Path
 
-import pymmcore_nano as pmn
+import pymmcore as pmn
 import pytest
 
 
@@ -28,7 +28,7 @@ def test_cmmcore_docstrings() -> None:
 
 def test_stub_returns_types() -> None:
     """build_stubs.py gives each numpydoc Returns section the return annotation."""
-    stub = Path(pmn.__file__).with_name("_pymmcore_nano.pyi")
+    stub = Path(pmn.__file__).with_name("_pymmcore.pyi")
     if not stub.exists():
         pytest.skip("stub file not found")
     for node in ast.walk(ast.parse(stub.read_text())):
