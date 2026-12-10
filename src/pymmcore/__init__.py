@@ -1,3 +1,5 @@
+# windows: preload the system C++ runtimes for device adapters (see module docstring)
+from . import _msvc_runtime  # noqa: F401  # isort: skip
 from ._pymmcore import *  # noqa
 from ._pymmcore import __version__ as __version__  # type: ignore [attr-defined]
 

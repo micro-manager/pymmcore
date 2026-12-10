@@ -110,6 +110,9 @@ archs = ["x86_64", "arm64"]
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
 
 [tool.cibuildwheel.windows]
+# PyQt5 for tests/test_msvc_runtime.py (its bundled msvcp140.dll is older than the
+# system one, see pymmcore-plus/pymmcore-nano#110)
+test-requires = ["check-wheel-contents", "PyQt5"]
 # Let meson find MSVC itself, rather than relying on PATH from ilammy/msvc-dev-cmd.
 # Workaround for https://github.com/pypa/cibuildwheel/issues/2663
 config-settings = { "setup-args" = "--vsenv" }
