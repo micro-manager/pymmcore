@@ -245,6 +245,8 @@ def test_positional_only(tmp_path: Path) -> None:
         core.getProperty(label="Core", propName="Camera")
     with pytest.raises(TypeError, match="incompatible function arguments"):
         core.setPrimaryLogFile(tmp_path / "log.txt", truncate=True)
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        core.registerCallback(cb=None)
 
     # ... but their signatures keep the argument names (and defaults)
     sig = pmn.CMMCore.setPrimaryLogFile.__nb_signature__[0][0]
