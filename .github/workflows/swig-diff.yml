@@ -1,0 +1,58 @@
+# Throwaway: compares a nanobind pymmcore against the last SWIG release (12.5.1.75.0).
+# Lives on a draft PR during the rc window, not meant to be merged.
+# See scripts/swig_diff/swig_diff.py
+name: SWIG differential
+
+on:
+  pull_request:
+
+env:
+  # pip requirement for the nanobind pymmcore: a git URL, or e.g. pymmcore==12.5.1.75.1rc1
+  NANO: git+https://github.com/tlambert03/pymmcore@adopt-nano
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swig-diff:
+    name: SWIG diff ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: true
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        if: matrix.os == 'windows-latest'
+        with:
+          arch: x64
+
+      - name: dump SWIG (pymmcore 12.5.1.75.0)
+        run: >
+          uv run --isolated --no-project
+          --with pymmcore==12.5.1.75.0 --with "mm-test-adapters~=75.0"
+          python scripts/swig_diff/swig_diff.py dump swig.json
+
+      - name: dump nanobind (${{ env.NANO }})
+        run: >
+          uv run --isolated --no-project
+          --with "${{ env.NANO }}" --with "mm-test-adapters~=75.0"
+          python scripts/swig_diff/swig_diff.py dump nano.json
+
+      - name: compare
+        run: >
+          uv run --isolated --no-project --with numpy
+          python scripts/swig_diff/swig_diff.py compare swig.json nano.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swig-diff-${{ matrix.os }}
+          path: "*.json"
