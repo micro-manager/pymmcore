@@ -64,6 +64,25 @@ def load_module_from_filepath(name: str, filepath: str) -> ModuleType:
     return module
 
 
+class _StubGen(StubGen):
+    _returns = ""  # return type of the overload currently being written
+
+    def put_nb_overload(self, fn, sig, *args, **kwargs) -> None:
+        _, arrow, returns = sig[0].rpartition(" -> ")
+        self._returns = self.simplify_types(returns) if arrow else ""
+        super().put_nb_overload(fn, sig, *args, **kwargs)
+        self._returns = ""
+
+    def format_docstr(self, docstr: str, depth: int) -> str:
+        # numpydoc Returns entries need a type, which only the signature knows
+        # (gen_mmcore_docs.py leaves it out)
+        if self._returns:
+            head = "Returns\n-------\n"
+            docstr = docstr.replace(head, f"{head}{self._returns}\n", 1)
+        # PEP 257: summary line goes right after the opening quotes
+        return re.sub(r'^(\s*""")\n\s*', r"\1", super().format_docstr(docstr, depth))
+
+
 def build_stub(module_path: Path, output_path: str):
     module_path = module_path.resolve()
     module_name = module_path.stem.split(".")[0]
@@ -71,22 +90,24 @@ def build_stub(module_path: Path, output_path: str):
     with _windows_dll_dirs(module_path):
         module = load_module_from_filepath(module_name, str(module_path))
 
-    s = StubGen(module, include_docstrings=True, include_private=False)
+    s = _StubGen(module, include_docstrings=True, include_private=False)
     s.put(module)
     dest = Path(output_path)
     stub_txt = s.get()
 
-    # HACKY FIXES FOR BAD TYPE HINTS ... try to fix my in _pymmcore.cc instead
-    # fix a couple types caused by our own lambda functions
-    stub_txt = re.sub(r'"std::__1::tuple<([^>]+)>"', r"tuple[\1]", stub_txt)
-    stub_txt = re.sub("double", "float", stub_txt)
-
-    # fix nanobind CapsuleType until we do better with numpy arrays
-    stub_txt = "from typing import Any\n" + stub_txt
-    stub_txt = re.sub("types.CapsuleType", "Any", stub_txt)
-
-    # remove extra newlines and let ruff-format add them back
-    stub_txt = re.sub("\n\n", "\n", stub_txt)
+    # only touch code outside of docstrings below (stubgen escapes any """ inside
+    # docstrings, so the odd parts of this split are docstrings)
+    parts = stub_txt.split('"""')
+    for i in range(0, len(parts), 2):
+        # HACKY FIXES FOR BAD TYPE HINTS ... try to fix my in _pymmcore.cc instead
+        # fix a couple types caused by our own lambda functions
+        code = re.sub(r'"std::__1::tuple<([^>]+)>"', r"tuple[\1]", parts[i])
+        code = re.sub("double", "float", code)
+        # fix nanobind CapsuleType until we do better with numpy arrays
+        code = re.sub("types.CapsuleType", "Any", code)
+        # remove blank lines and let ruff-format add them back
+        parts[i] = re.sub(r"\n+", "\n", code)
+    stub_txt = "from typing import Any\n" + '"""'.join(parts)
 
     dest.write_text(stub_txt)
     ruff = Path(sys.executable).parent / "ruff"
